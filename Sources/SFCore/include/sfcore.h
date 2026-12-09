@@ -82,8 +82,8 @@ void sf_engine_destroy(sf_engine *e);
  * valid while the engine can render. Returns the stem index or -1. */
 int32_t sf_engine_add_stem(sf_engine *e, const float *left, const float *right, uint64_t frames);
 
-/* Parameters. Not real-time safe against a concurrent render: the Phase 0
- * spike sets them before playback. Phase 4 adds a lock-free event queue. */
+/* Parameters. Safe to call from one control thread while another renders: the change
+ * takes effect at the start of the next sf_engine_render or sf_engine_reset. */
 void sf_engine_set_stem_params(sf_engine *e, int32_t stem, const sf_stem_params *p);
 void sf_stem_params_default(sf_stem_params *p);
 

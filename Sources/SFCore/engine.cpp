@@ -3,6 +3,7 @@
 
 #include "dsp.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <new>
@@ -18,6 +19,35 @@ struct Stem {
     sf::Biquad eq[SF_MAX_EQ_BANDS];
     sf::Compressor comp;
     sf::Smoothed gainL, gainR;
+
+    // Parameter mailbox (a seqlock): the UI thread writes `pending`, the audio
+    // thread picks it up at the start of its next render call or reset. The
+    // audio thread never waits; if it catches a write half-done it keeps the
+    // old parameters for one more call. Offline renders set parameters before
+    // rendering, so they see them from the first sample, as before.
+    sf_stem_params pending{};
+    std::atomic<uint32_t> seq{0};
+    uint32_t applied = 0;
+
+    void post(const sf_stem_params &p) {
+        const uint32_t s0 = seq.load(std::memory_order_relaxed);
+        seq.store(s0 + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        std::memcpy(&pending, &p, sizeof p);
+        seq.store(s0 + 2, std::memory_order_release);
+    }
+
+    void collect(double fs) {
+        const uint32_t s1 = seq.load(std::memory_order_acquire);
+        if ((s1 & 1u) || s1 == applied) return;
+        sf_stem_params copy;
+        std::memcpy(&copy, &pending, sizeof copy);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (seq.load(std::memory_order_relaxed) != s1) return;
+        params = copy;
+        applied = s1;
+        design(fs);
+    }
 
     void design(double fs) {
         for (int b = 0; b < SF_MAX_EQ_BANDS; ++b) eq[b].design(params.eq[b], fs);
@@ -109,13 +139,15 @@ int32_t sf_engine_add_stem(sf_engine *e, const float *left, const float *right, 
 }
 
 void sf_engine_set_stem_params(sf_engine *e, int32_t stem, const sf_stem_params *p) {
-    if (stem < 0 || stem >= e->stemCount) return;
-    e->stems[stem].params = *p;
-    e->stems[stem].design(e->fs);
+    if (stem < 0 || stem >= e->stemCount || !p) return;
+    e->stems[stem].post(*p);
 }
 
 void sf_engine_reset(sf_engine *e, uint64_t playhead) {
-    for (int32_t i = 0; i < e->stemCount; ++i) e->stems[i].reset();
+    for (int32_t i = 0; i < e->stemCount; ++i) {
+        e->stems[i].collect(e->fs);
+        e->stems[i].reset();
+    }
     e->playhead = playhead;
 }
 
@@ -179,6 +211,7 @@ void sf_engine_render(sf_engine *e, float *out_l, float *out_r, uint32_t nframes
     const auto t0 = std::chrono::steady_clock::now();
     {
         sf::ScopedFlushToZero ftz;
+        for (int32_t i = 0; i < e->stemCount; ++i) e->stems[i].collect(e->fs);
         uint32_t done = 0;
         while (done < nframes) {
             const uint32_t n = std::min(kChunk, nframes - done);

@@ -36,9 +36,17 @@ public final class WorkerClient: @unchecked Sendable {
         if process.isRunning { process.terminate() }
     }
 
-    /// Sends one request and blocks until its result. Progress events go to `progress`.
+    /// Sends one request and blocks until its result. Progress events go to
+    /// `progress` (fraction, stage), decision-log lines to `log`.
+    public var isAlive: Bool { process.isRunning }
+
+    /// Stops the worker at once (cancelling a separation). A call in progress
+    /// then fails with "worker exited".
+    public func terminate() { if process.isRunning { process.terminate() } }
+
     public func call(_ method: String, _ params: [String: Any] = [:],
-                     progress: ((Double) -> Void)? = nil) throws -> [String: Any] {
+                     progress: ((Double, String?) -> Void)? = nil,
+                     log: ((String) -> Void)? = nil) throws -> [String: Any] {
         lock.lock(); defer { lock.unlock() }
         let id = nextID
         nextID += 1
@@ -50,7 +58,8 @@ public final class WorkerClient: @unchecked Sendable {
             let message = try readLine()
             guard (message["id"] as? Int) == id else { continue }
             if let event = message["event"] as? String {
-                if event == "progress", let f = message["fraction"] as? Double { progress?(f) }
+                if event == "progress", let f = message["fraction"] as? Double { progress?(f, message["stage"] as? String) }
+                if event == "log", let line = message["line"] as? String { log?(line) }
                 continue
             }
             if let error = message["error"] as? [String: Any] {
@@ -91,16 +100,19 @@ public final class WorkerClient: @unchecked Sendable {
                 return dir
             }
             for root in roots {
-                for candidate in ["worker/stemforge_worker.py", "Contents/Resources/worker/stemforge_worker.py",
-                                  "../Resources/worker/stemforge_worker.py"] {
+                for candidate in ["worker/main.py", "Contents/Resources/worker/main.py",
+                                  "../Resources/worker/main.py"] {
                     let u = root.appendingPathComponent(candidate)
                     if fm.fileExists(atPath: u.path) { script = u; break }
                 }
                 if script != nil { break }
             }
         }
-        guard let found = script else { throw Failure(message: "worker/stemforge_worker.py not found; set STEMFORGE_WORKER") }
-        let pythons = [env["STEMFORGE_PYTHON"], "/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
+        guard let found = script else { throw Failure(message: "worker/main.py not found; set STEMFORGE_WORKER") }
+        // The worker's own pinned environment first (worker/.venv, built by
+        // scripts/setup-worker.sh), then a system Python as a last resort.
+        let venv = found.deletingLastPathComponent().appendingPathComponent(".venv/bin/python").path
+        let pythons = [env["STEMFORGE_PYTHON"], venv, "/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
             .compactMap { $0 }
         guard let py = pythons.first(where: { fm.isExecutableFile(atPath: $0) }) else {
             throw Failure(message: "no python3 found; set STEMFORGE_PYTHON")

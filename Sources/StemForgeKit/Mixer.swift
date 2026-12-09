@@ -45,6 +45,18 @@ public final class Mixer: @unchecked Sendable {
 
     public func reset(playhead: Int = 0) { sf_engine_reset(engine, UInt64(playhead)) }
 
+    public var playhead: Int { Int(sf_engine_playhead(engine)) }
+
+    /// Every processor bypassed and every fader at 0 dB, with only the given
+    /// stems muted: Phase 1's listening mode.
+    public func setBypassed(muted: Set<Int> = []) {
+        for i in 0..<stemCount {
+            var p = sf_stem_params.defaults
+            p.mute = muted.contains(i) ? 1 : 0
+            setParams(i, p)
+        }
+    }
+
     public func resetStats() { sf_engine_reset_stats(engine) }
 
     public var stats: sf_render_stats {

@@ -34,6 +34,10 @@ var targets: [Target] = [
         dependencies: kitDependencies,
         path: "Sources/StemForgeKit"),
     .executableTarget(
+        name: "stemforge",
+        dependencies: ["StemForgeKit"],
+        path: "Sources/stemforge"),
+    .executableTarget(
         name: "sf-spike",
         dependencies: ["StemForgeKit"],
         path: "Sources/sf-spike"),
@@ -44,6 +48,7 @@ var targets: [Target] = [
 ]
 
 var products: [Product] = [
+    .executable(name: "stemforge", targets: ["stemforge"]),
     .executable(name: "sf-spike", targets: ["sf-spike"]),
 ]
 
