@@ -89,6 +89,8 @@ public struct ProjectFile: Codable, Sendable {
     public var stems: [ProjectStem]
     public var log: [String]
     public var nullTest: NullResult?
+    /// Phase 2: the analysis file and the key it was computed for.
+    public var analysis: AnalysisRef?
     /// The worker's full answer (models, cache key, per-stem measurements,
     /// thresholds), kept verbatim so nothing it decided is lost.
     public var worker: JSONValue
@@ -136,6 +138,11 @@ public final class Project: @unchecked Sendable {
 
     func record(nullTest: NullResult) throws {
         file.nullTest = nullTest
+        try save()
+    }
+
+    func record(analysis: AnalysisRef) throws {
+        file.analysis = analysis
         try save()
     }
 }

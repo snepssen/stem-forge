@@ -126,6 +126,24 @@ class Pitch(unittest.TestCase):
         self.assertEqual(p["lowest_note"], "G3")
 
 
+@unittest.skipUnless(FFMPEG, "no ffmpeg")
+class Codec(unittest.TestCase):
+    def test_pre_echo_on_clicks_after_silence(self):
+        # Sharp hits out of silence are where a transform codec smears
+        # noise ahead of the attack; the measure must see it.
+        rng = np.random.default_rng(3)
+        x = np.zeros(R * 8)
+        for t in [0.5 + 0.37 * i for i in range(20)]:
+            i = int(t * R)
+            x[i:i + 1200] += rng.standard_normal(1200) * np.exp(-np.arange(1200) / 150) * 0.6
+        found = {c["id"]: c for c in A.codec_damage(FFMPEG, stereo(x), R, A.onsets(x, R), None)}
+        measured = [c for c in found.values() if c["available"]]
+        self.assertTrue(measured)
+        for c in measured:
+            self.assertGreater(c["pre_echo_share"], 0.3, c["id"])
+            self.assertGreater(c["pre_echo_db_median"], 3.0, c["id"])
+
+
 class Project(unittest.TestCase):
     """A whole synthetic song: 10 s of vocals alone, then drums and bass."""
 

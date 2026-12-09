@@ -98,6 +98,16 @@ enum UpdateState: Equatable {
     case failed(String)
 }
 
+/// The project's analysis (Phase 2): loaded, being computed, or failed.
+enum AnalysisState: Equatable {
+    case none
+    case running(stage: String, fraction: Double)
+    case ready
+    case failed(String)
+}
+
+enum ProjectTab: String, Hashable { case stems, analysis }
+
 enum Phase: Equatable {
     case empty
     case running(stage: String, fraction: Double)
@@ -110,6 +120,9 @@ final class AppModel: ObservableObject {
     @Published var phase: Phase = .empty
     @Published var log: [String] = []
     @Published var project: Project?
+    @Published var analysis: Analysis?
+    @Published var analysisState: AnalysisState = .none
+    @Published var projectTab: ProjectTab = .stems
     @Published var models: [ModelInfo] = []
     @Published var modelsBusy: String?
     @Published var playing = false
@@ -426,6 +439,8 @@ final class AppModel: ObservableObject {
             if let n = p.file.nullTest { log.append("Null test: \(n)") }
             muted = []
             phase = .ready
+            analysis = nil
+            analyze(force: false)
         } catch {
             show(.init(title: "Not a Stem Forge project", message: "\(error)"))
         }
@@ -482,15 +497,20 @@ final class AppModel: ObservableObject {
         }
         stop()
         project = nil
+        analysis = nil
+        analysisState = .none
         log = []
         muted = []
         phase = .running(stage: "Starting", fraction: 0)
         cancelled = false
-        let inputCopy = input
+        let preferred = ffmpegPath
+        let inputBase = input
         Task {
             do {
                 let p = try await withWorker { w in
-                    try Pipeline.run(inputCopy, worker: w, progress: { f, stage in
+                    var inputCopy = inputBase
+                    inputCopy.ffmpeg = FFmpegInfo.find(preferred: preferred)?.path
+                    return try Pipeline.run(inputCopy, worker: w, progress: { f, stage in
                         Task { @MainActor in self.phase = .running(stage: stage, fraction: f) }
                     }, log: { line in
                         Task { @MainActor in self.log.append(line) }
@@ -498,8 +518,54 @@ final class AppModel: ObservableObject {
                 }
                 project = p
                 phase = .ready
+                loadAnalysis()
             } catch {
                 phase = cancelled ? .empty : .failed("\(error)")
+            }
+        }
+    }
+
+    // MARK: Analysis
+
+    /// Brings the project's analysis up to date (quick when nothing changed:
+    /// the worker compares the stems' checksums) and loads it.
+    func analyze(force: Bool) {
+        guard let p = project else { return }
+        let preferred = ffmpegPath
+        analysisState = .running(stage: "Analysing", fraction: 0)
+        Task {
+            do {
+                let r = try await withWorker { w in
+                    try p.analyze(worker: w, ffmpeg: FFmpegInfo.find(preferred: preferred)?.path, force: force,
+                                  progress: { f, stage in
+                                      Task { @MainActor in
+                                          if self.project === p { self.analysisState = .running(stage: stage, fraction: f) }
+                                      }
+                                  }, log: { _ in })
+                }
+                guard project === p else { return }
+                if !r.cached || force || !log.contains(where: { $0.hasPrefix("Analysis:") }) {
+                    log.append(contentsOf: r.lines)
+                }
+                loadAnalysis()
+            } catch {
+                if project === p { analysisState = .failed("\(error)") }
+            }
+        }
+    }
+
+    /// Decodes analysis.json (a few MB) off the main thread.
+    func loadAnalysis() {
+        guard let p = project else { return }
+        Task {
+            do {
+                let a = try await Task.detached { try p.loadAnalysis() }.value
+                guard project === p else { return }
+                analysis = a
+                analysisState = .ready
+                if !log.contains(where: { $0.hasPrefix("Analysis:") }) { log.append(contentsOf: a.log) }
+            } catch {
+                if project === p { analysisState = .failed("\(error)") }
             }
         }
     }

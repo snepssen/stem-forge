@@ -737,15 +737,23 @@ def codec_damage(ffmpeg, mix, rate, onset_list, ref_bands_p):
             # transients: high band (> 2 kHz) energy just before and at each hit
             yh = signal.sosfiltfilt(hp, y2.mean(axis=0))
             pre, loss = [], []
+            ms = rate // 1000
             for t, _ in onset_list:
-                i = int(t * rate)
-                a, b = i - int(0.030 * rate), i - int(0.010 * rate)
-                c = i + int(0.020 * rate)
-                if a < 0 or c > n:
+                # the attack, to the millisecond: where the high band first
+                # comes within 12 dB of the hit's peak
+                i0 = int(t * rate) - 20 * ms
+                if i0 - 30 * ms < 0 or i0 + 60 * ms > n:
                     continue
+                blk = xh[i0:i0 + 40 * ms].reshape(40, ms)
+                env = np.mean(blk ** 2, axis=1)
+                if env.max() <= 1e-12:
+                    continue
+                i = i0 + int(np.flatnonzero(env >= env.max() * 10 ** (-12 / 10))[0]) * ms
+                a, b, c = i - 25 * ms, i - 3 * ms, i + 20 * ms
+                hit = np.mean(xh[i:c] ** 2)
+                floor = hit * 10 ** (-60 / 10)        # silence, for this hit
                 ex, ey = np.mean(xh[a:b] ** 2), np.mean(yh[a:b] ** 2)
-                if ex > 1e-12:
-                    pre.append(10 * math.log10(max(ey, 1e-30) / ex))
+                pre.append(10 * math.log10((ey + floor) / (ex + floor)))
                 px, py = np.max(np.abs(xh[i:c])), np.max(np.abs(yh[i:c]))
                 if px > 1e-6:
                     loss.append(20 * math.log10(max(py, 1e-12) / px))
@@ -779,7 +787,11 @@ def codec_damage(ffmpeg, mix, rate, onset_list, ref_bands_p):
 
 def analysis_key(stems, ffmpeg_version):
     h = hashlib.sha256()
-    h.update(json.dumps({"version": VERSION, "worker": WORKER_VERSION, "stems": [[s["group"], s["sha256"]] for s in stems],
+    # the engine's own source is part of the key: any change to how things
+    # are measured makes old results stale
+    code = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    h.update(json.dumps({"version": VERSION, "worker": WORKER_VERSION, "code": code,
+                         "stems": [[s["group"], s["sha256"]] for s in stems],
                          "ffmpeg": ffmpeg_version, "thresholds": T}, sort_keys=True).encode())
     return h.hexdigest()
 

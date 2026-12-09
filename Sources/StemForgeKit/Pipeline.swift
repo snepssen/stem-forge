@@ -9,11 +9,14 @@ public enum Pipeline {
         public var original: URL?         // mode B: the full mix, optional
         public var projectsFolder: URL?   // nil: next to the source
         public var settings: SeparationSettings
-        public init(source: URL, original: URL? = nil, projectsFolder: URL? = nil, settings: SeparationSettings = .init()) {
+        public var ffmpeg: String?        // the user's own ffmpeg, for codec damage; nil: not measured
+        public init(source: URL, original: URL? = nil, projectsFolder: URL? = nil, settings: SeparationSettings = .init(),
+                    ffmpeg: String? = nil) {
             self.source = source
             self.original = original
             self.projectsFolder = projectsFolder
             self.settings = settings
+            self.ffmpeg = ffmpeg
         }
         public var isStemFolder: Bool {
             var dir: ObjCBool = false
@@ -49,7 +52,7 @@ public enum Pipeline {
         ]
         if let o = input.original { params["original"] = o.path }
         let result = try worker.call("build_project", params, progress: { f, stage in
-            progress(f * 0.97, stage ?? "Working")
+            progress(f * 0.85, stage ?? "Working")
         }, log: say)
 
         let w = JSONValue(result)
@@ -73,16 +76,22 @@ public enum Pipeline {
             stems: stems,
             log: lines,
             nullTest: nil,
+            analysis: nil,
             worker: w)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try enc.encode(file).write(to: folder.appendingPathComponent(ProjectFile.fileName), options: .atomic)
 
-        progress(0.98, "Null test")
+        progress(0.86, "Null test")
         let project = try Project(folder: folder)
         let null = try project.nullTest()
         try project.record(nullTest: null)
         log("Null test (all processors bypassed, faders at 0 dB, through the DSP core): \(null)")
+
+        // Phase 2: analyse the stems and the mix they make.
+        try project.analyze(worker: worker, ffmpeg: input.ffmpeg, progress: { f, stage in
+            progress(0.87 + 0.13 * f, stage)
+        }, log: log)
         progress(1, "Done")
         return project
     }

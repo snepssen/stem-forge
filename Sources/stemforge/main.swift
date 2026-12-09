@@ -9,6 +9,8 @@ import StemForgeKit
 //   stemforge build <song.wav | stems-folder> [--original mix.wav] [--projects DIR]
 //                   [--fast] [--device auto|cpu|mps] [--vocals-model ID] [--instruments-model ID]
 //   stemforge null <project-folder>          re-run the bypass null test
+//   stemforge analyze <project-folder> [--force] [--ffmpeg PATH] [--no-ffmpeg]
+//                                            (re)write analysis.json and print its summary
 
 let args = Array(CommandLine.arguments.dropFirst())
 func value(_ flag: String) -> String? {
@@ -25,7 +27,12 @@ func bar(_ f: Double, _ stage: String) {
     FileHandle.standardError.write(Data("\r\(String(repeating: "█", count: n))\(String(repeating: "·", count: 30 - n)) \(Int(f * 100))% \(stage)      ".utf8))
 }
 
-guard let command = args.first else { fail("usage: stemforge models | import-models | download <id> | build <input> | null <project>") }
+guard let command = args.first else { fail("usage: stemforge models | import-models | download <id> | build <input> | null <project> | analyze <project>") }
+/// The user's own ffmpeg, for codec damage: --ffmpeg PATH, or the first copy found; --no-ffmpeg skips it.
+func ffmpegPath() -> String? {
+    if args.contains("--no-ffmpeg") { return nil }
+    return FFmpegInfo.find(preferred: value("--ffmpeg"))?.path
+}
 do {
     switch command {
     case "models":
@@ -64,7 +71,7 @@ do {
         let input = Pipeline.Input(source: URL(fileURLWithPath: args[1]),
                                    original: value("--original").map { URL(fileURLWithPath: $0) },
                                    projectsFolder: value("--projects").map { URL(fileURLWithPath: $0) },
-                                   settings: settings)
+                                   settings: settings, ffmpeg: ffmpegPath())
         let t0 = Date()
         let project = try Pipeline.run(input, worker: try worker(), progress: bar) { line in
             FileHandle.standardError.write(Data("\r\u{1B}[K".utf8))
@@ -83,6 +90,18 @@ do {
         let r = try project.nullTest()
         print(r)
         exit(r.passed ? 0 : 1)
+    case "analyze":
+        guard args.count >= 2 else { fail("usage: stemforge analyze <project-folder> [--force]") }
+        let project = try Project(folder: URL(fileURLWithPath: args[1]))
+        let t0 = Date()
+        let r = try project.analyze(worker: try worker(), ffmpeg: ffmpegPath(), force: args.contains("--force"),
+                                    progress: bar, log: { _ in })
+        FileHandle.standardError.write(Data("\r\u{1B}[K".utf8))
+        for line in r.lines { print("  \(line)") }
+        let a = try project.loadAnalysis()
+        print("\n\(project.analysisURL.path)\(r.cached ? " (up to date)" : String(format: ", took %.0f s", Date().timeIntervalSince(t0)))")
+        print(String(format: "%d frames of %.0f ms, %d tracks, %d sections, %d masking pairs",
+                     a.frameCount, a.frameS * 1000, a.tracks.count, a.sections.count, a.masking.pairs.count))
     default:
         fail("unknown command \(command)")
     }

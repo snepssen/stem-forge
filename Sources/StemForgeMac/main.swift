@@ -17,7 +17,10 @@ struct ContentView: View {
             case .running(let stage, let fraction):
                 RunningView(stage: stage, fraction: fraction)
             case .ready:
-                ProjectView()
+                switch model.projectTab {
+                case .stems: ProjectView()
+                case .analysis: AnalysisView()
+                }
             case .failed(let message):
                 ContentUnavailableView {
                     Label("Something went wrong", systemImage: "exclamationmark.triangle")
@@ -43,6 +46,14 @@ struct ContentView: View {
                 .disabled(isRunning)
             }
             if model.phase == .ready {
+                ToolbarItem(placement: .principal) {
+                    Picker("View", selection: $model.projectTab) {
+                        Text("Stems").tag(ProjectTab.stems)
+                        Text("Analysis").tag(ProjectTab.analysis)
+                    }
+                    .pickerStyle(.segmented)
+                    .help("The stems and decisions, or everything the analysis measured")
+                }
                 ToolbarItemGroup {
                     Button(model.playing ? "Stop" : "Play", systemImage: model.playing ? "stop.fill" : "play.fill") {
                         model.togglePlay()
@@ -299,6 +310,14 @@ struct StemForgeApp: App {
                 Button("Separate a Song…") { model.openSong() }.keyboardShortcut("o")
                 Button("Use Suno Stems…") { model.openStems() }.keyboardShortcut("o", modifiers: [.command, .shift])
                 Button("Open Project…") { model.openProject() }
+                Divider()
+                Button("Analyse Again") { model.analyze(force: true) }
+                    .disabled(model.project == nil || { if case .running = model.analysisState { return true }; return false }())
+            }
+            CommandGroup(before: .toolbar) {
+                Button("Stems") { model.projectTab = .stems }.keyboardShortcut("1")
+                Button("Analysis") { model.projectTab = .analysis }.keyboardShortcut("2")
+                Divider()
             }
         }
         Window("Components", id: "components") {
