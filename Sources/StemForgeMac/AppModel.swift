@@ -6,29 +6,79 @@ import StemForgeKit
 struct ModelInfo: Identifiable, Hashable {
     var id: String
     var name: String
+    var summary: String
+    var maker: String
     var pass: String           // vocals | instruments
     var isDefault: Bool
     var installed: Bool
     var license: String
+    var licenseClass: String   // permissive | permissive-caveat | no-licence | copyleft | non-commercial
     var licenseNote: String
+    var openness: String       // open-source | open-weights
+    var opennessNote: String
+    var uvrNames: [String]
     var downloadBytes: Double
     var urls: [String]
+    var speed: Double?         // seconds of audio per second, measured
+    var sdr: [String: Double]  // dB against Suno's stems, measured
 
     init(_ d: [String: Any]) {
         id = d["id"] as? String ?? ""
         name = d["name"] as? String ?? id
+        summary = d["summary"] as? String ?? ""
+        maker = d["maker"] as? String ?? ""
         pass = d["pass"] as? String ?? ""
         isDefault = d["default"] as? Bool ?? false
         installed = d["installed"] as? Bool ?? false
         license = d["license"] as? String ?? "unknown"
+        licenseClass = d["license_class"] as? String ?? "no-licence"
         licenseNote = d["license_note"] as? String ?? ""
+        openness = d["openness"] as? String ?? ""
+        opennessNote = d["openness_note"] as? String ?? ""
+        uvrNames = d["uvr_names"] as? [String] ?? []
         downloadBytes = d["download_bytes"] as? Double ?? 0
         urls = d["urls"] as? [String] ?? []
+        let measured = d["measured"] as? [String: Any]
+        speed = measured?["speed_x_realtime"] as? Double
+        sdr = measured?["sdr_db"] as? [String: Double] ?? [:]
     }
 
-    /// Anything but a plain permissive licence gets a warning badge.
-    var licenseFlagged: Bool { !["MIT", "Apache-2.0", "BSD-3-Clause"].contains(license) }
+    var shortName: String { name.components(separatedBy: " (").first ?? name }
     var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(downloadBytes), countStyle: .file) }
+    var hosts: String { Set(urls.compactMap { URL(string: $0)?.host }).sorted().joined(separator: ", ") }
+
+    /// The stems this model's score is about, in display order.
+    var scoredStems: [String] { pass == "vocals" ? ["vocals", "instrumental"] : ["drums", "bass", "other"] }
+
+    /// One number to compare models of the same step: vocals for step 1,
+    /// the mean of drums, bass and other for step 2.
+    var mainScore: Double? {
+        if pass == "vocals" { return sdr["vocals"] }
+        let v = ["drums", "bass", "other"].compactMap { sdr[$0] }
+        return v.count == 3 ? v.reduce(0, +) / 3 : nil
+    }
+}
+
+/// What the separation runtime is made of, with each package's licence.
+struct RuntimeInfo {
+    struct Package: Identifiable { var name, version, license: String; var permissive: Bool; var id: String { name } }
+    var python: String
+    var packages: [Package]
+    var allPermissive: Bool
+    var interpreter: String
+}
+
+/// The worker's JSON results cross from its thread to the main actor.
+struct SendableDict: @unchecked Sendable {
+    let value: [String: Any]
+    init(_ value: [String: Any]) { self.value = value }
+}
+
+/// The rows of the component manager.
+enum ComponentID: Hashable {
+    case model(String)
+    case ffmpeg
+    case runtime
 }
 
 enum Phase: Equatable {
@@ -49,17 +99,27 @@ final class AppModel: ObservableObject {
     @Published var muted: Set<String> = []
     @Published var playhead: Double = 0
     @Published var pendingStems: URL?            // mode B: waiting for the optional original
-    @Published var showModels = false
     @Published var alert: AlertItem?
-    @Published var modelsAlert: AlertItem?      // alerts while the Models sheet is up
+    @Published var componentsAlert: AlertItem?  // alerts that belong to the Components window
+    @Published var licenseClasses: [String: String] = [:]
+    @Published var benchmarkMachine = ""
+    @Published var benchmarkMaterial = ""
+    @Published var runtime: RuntimeInfo?
+    @Published var ffmpeg: FFmpegInfo?
+    @Published var ffmpegChecked = false
+    @Published var componentsSelection: ComponentID?
+    /// Set to ask the main window to open the Components window.
+    @Published var wantComponents = false
 
-    /// SwiftUI cannot present an alert from the window while a sheet covers it.
-    private func show(_ a: AlertItem) { if showModels { modelsAlert = a } else { alert = a } }
+    private func show(_ a: AlertItem) { alert = a }
+    private func showInComponents(_ a: AlertItem) { componentsAlert = a }
 
     @AppStorage("vocalsModel") var vocalsModel = "bs-roformer-viperx-1297"
     @AppStorage("instrumentsModel") var instrumentsModel = "htdemucs"
     @AppStorage("device") var device = "auto"
     @AppStorage("projectsFolder") var projectsFolder = ""   // empty: next to the source
+    @AppStorage("ffmpegPath") var ffmpegPath = ""           // empty: the first copy found
+    @AppStorage("componentsSeen") var componentsSeen = false
 
     private var worker: WorkerClient?
     private var live: LiveOutput?
@@ -86,19 +146,109 @@ final class AppModel: ObservableObject {
         return try await Task.detached { try body(w) }.value
     }
 
-    func refreshModels() {
+    func refreshModels(atLaunch: Bool = false) {
         Task {
             do {
                 let dir = AppPaths.models.path
-                let list = try await withWorker { w in
-                    let r = try w.call("list_models", ["models_dir": dir])
-                    return (r["models"] as? [[String: Any]] ?? []).map(ModelInfo.init)
+                let r = try await withWorker { w in try SendableDict(w.call("list_models", ["models_dir": dir])) }.value
+                models = (r["models"] as? [[String: Any]] ?? []).map(ModelInfo.init)
+                licenseClasses = r["license_classes"] as? [String: String] ?? [:]
+                let bench = r["benchmark"] as? [String: Any] ?? [:]
+                benchmarkMachine = bench["machine"] as? String ?? ""
+                benchmarkMaterial = bench["material"] as? String ?? ""
+                if atLaunch, !componentsSeen || !canSeparate {
+                    // Stem Forge ships without models: the first launch, and
+                    // any launch where a chosen model is missing, opens the
+                    // component manager so the choice is made knowingly.
+                    componentsSelection = .model(canSeparate ? vocalsModel : (models.first { !$0.installed && ($0.id == vocalsModel || $0.id == instrumentsModel) }?.id ?? vocalsModel))
+                    wantComponents = true
                 }
-                models = list
             } catch {
                 show(.init(title: "The worker did not start", message: "\(error)"))
             }
         }
+    }
+
+    /// Both chosen models are installed.
+    var canSeparate: Bool {
+        let chosen = models.filter { $0.id == vocalsModel || $0.id == instrumentsModel }
+        return chosen.count == 2 && chosen.allSatisfy(\.installed)
+    }
+
+    func inUse(_ m: ModelInfo) -> Bool { m.pass == "vocals" ? vocalsModel == m.id : instrumentsModel == m.id }
+
+    func use(_ m: ModelInfo) {
+        guard m.installed else { return }
+        if m.pass == "vocals" { vocalsModel = m.id } else { instrumentsModel = m.id }
+        objectWillChange.send()
+    }
+
+    func refreshRuntime() {
+        Task {
+            do {
+                let (py, _) = try WorkerClient.locate()
+                let r = try await withWorker { w in try SendableDict(w.call("runtime_info", [:])) }.value
+                let pkgs = (r["packages"] as? [[String: Any]] ?? []).map {
+                    RuntimeInfo.Package(name: $0["name"] as? String ?? "", version: $0["version"] as? String ?? "",
+                                        license: $0["license"] as? String ?? "", permissive: $0["permissive"] as? Bool ?? false)
+                }
+                runtime = RuntimeInfo(python: r["python"] as? String ?? "", packages: pkgs,
+                                      allPermissive: r["all_permissive"] as? Bool ?? false, interpreter: py.path)
+            } catch {
+                runtime = nil
+            }
+        }
+    }
+
+    func refreshFFmpeg() {
+        let preferred = ffmpegPath
+        Task.detached {
+            let info = FFmpegInfo.find(preferred: preferred)
+            await MainActor.run { self.ffmpeg = info; self.ffmpegChecked = true }
+        }
+    }
+
+    func chooseFFmpeg() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose your ffmpeg program. Stem Forge runs it as a separate program and never ships it."
+        panel.prompt = "Use ffmpeg"
+        panel.treatsFilePackagesAsDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if FFmpegInfo.probe(url.path) == nil {
+            showInComponents(.init(title: "That is not ffmpeg", message: "\(url.path) did not answer “ffmpeg -version”."))
+            return
+        }
+        ffmpegPath = url.path
+        refreshFFmpeg()
+    }
+
+    func resetFFmpeg() { ffmpegPath = ""; refreshFFmpeg() }
+
+    /// Comparison against another model of the same step, in words.
+    func compare(_ m: ModelInfo, with o: ModelInfo) -> String? {
+        var parts: [String] = []
+        if let a = m.mainScore, let b = o.mainScore {
+            let d = a - b
+            let what = m.pass == "vocals" ? "vocals" : "on average"
+            parts.append(abs(d) < 0.3 ? "same separation" : String(format: "%@%.1f dB %@", d > 0 ? "+" : "−", abs(d), what))
+        }
+        if let a = m.speed, let b = o.speed {
+            let r = a / b
+            parts.append(r >= 1.15 ? String(format: "%.1f× faster", r) : r <= 1 / 1.15 ? String(format: "%.1f× slower", 1 / r) : "same speed")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    /// Short tags for the list: what makes a model stand out in its step.
+    func tags(_ m: ModelInfo) -> [String] {
+        let peers = models.filter { $0.pass == m.pass }
+        var t: [String] = []
+        let speeds = peers.compactMap(\.speed).sorted(by: >)
+        if let s = m.speed, speeds.count > 1, s == speeds[0], s >= speeds[1] * 1.15 { t.append("Fastest") }
+        let scores = peers.compactMap(\.mainScore).sorted(by: >)
+        if let q = m.mainScore, scores.count > 1, q == scores[0], q - scores[1] >= 0.3 { t.append("Best separation") }
+        if m.speed == nil { t.append("Not measured") }
+        return t
     }
 
     func importModels(from extra: [URL]) {
@@ -112,12 +262,12 @@ final class AppModel: ObservableObject {
                     return (r["files"] as? [[String: Any]] ?? []).map { "\($0["file"] ?? ""): \($0["result"] ?? "")" }
                 }
                 modelsBusy = nil
-                show(.init(title: lines.isEmpty ? "No model files found" : "Import finished",
+                showInComponents(.init(title: lines.isEmpty ? "No model files found" : "Import finished",
                               message: lines.isEmpty ? "Neither the UVR5 folders nor the chosen folder hold any of the pinned model files." : lines.joined(separator: "\n")))
                 refreshModels()
             } catch {
                 modelsBusy = nil
-                show(.init(title: "Import failed", message: "\(error)"))
+                showInComponents(.init(title: "Import failed", message: "\(error)"))
             }
         }
     }
@@ -125,11 +275,10 @@ final class AppModel: ObservableObject {
     /// The app's only network action. Always confirmed first, with what will
     /// be fetched from where, its size and its licence.
     func confirmDownload(_ m: ModelInfo) {
-        let hosts = Set(m.urls.compactMap { URL(string: $0)?.host }).sorted().joined(separator: ", ")
-        show(.init(
+        showInComponents(.init(
             title: "Download \(m.name)?",
             message: """
-            This is Stem Forge's only network action. It fetches \(m.sizeText) from \(hosts) and checks every file against a pinned SHA-256 checksum.
+            This is Stem Forge's only network action. It fetches \(m.sizeText) from \(m.hosts) and checks every file against a pinned SHA-256 checksum.
 
             Licence: \(m.license). \(m.licenseNote)
             """,
@@ -152,7 +301,7 @@ final class AppModel: ObservableObject {
                 refreshModels()
             } catch {
                 modelsBusy = nil
-                show(.init(title: "Download failed", message: "\(error)"))
+                showInComponents(.init(title: "Download failed", message: "\(error)"))
             }
         }
     }
@@ -249,8 +398,11 @@ final class AppModel: ObservableObject {
             let missing = models.filter { needed.contains($0.id) && !$0.installed }
             if !models.isEmpty, !missing.isEmpty {
                 show(.init(title: "Models missing",
-                              message: "Separating needs \(missing.map(\.name).joined(separator: " and ")). Import them from UVR5 or download them in the Models window.",
-                              confirm: "Show Models", action: { [weak self] in self?.showModels = true }))
+                              message: "Separating needs \(missing.map(\.name).joined(separator: " and ")). Import them from UVR5 or download them in the Components window.",
+                              confirm: "Show Components", action: { [weak self] in
+                                  self?.componentsSelection = missing.first.map { .model($0.id) }
+                                  self?.wantComponents = true
+                              }))
                 return
             }
         }

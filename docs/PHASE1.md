@@ -45,7 +45,7 @@ Originals were only read; projects went to the git-ignored `.spike/`.
 
 ![A mode A project on macOS](img/phase1-mac-project.jpg)
 
-![The Models sheet: pass choice, licence flags, import and download](img/phase1-mac-models.jpg)
+![The Components window: one model per step, licence and openness badges, measured speed and separation](img/components-mac.jpg)
 
 ## Findings you should know about
 
@@ -56,9 +56,9 @@ Originals were only read; projects went to the git-ignored `.spike/`.
    master bus processing. The app therefore makes the original optional in
    mode B and explains why. Without it, the residual is silent.
 2. **BS-RoFormer is slow on an M1:** 0.26× real time on the GPU, so about
-   15 minutes for a 4-minute song. MDX23C is 3–4× faster with somewhat lower
-   vocal quality. A second build of the same song with the same settings is
-   instant (cache).
+   15 minutes for a 4-minute song. MDX23C is about 5× faster, and measured on
+   Suno's own stems it separates vocals as well (see D14 and MODELS.md). A
+   second build of the same song with the same settings is instant (cache).
 3. **Linux is CPU-only for now**, because PyTorch's default Linux wheels pull
    in NVIDIA's CUDA runtime, which isn't under a permissive licence (D8). On
    CPU in the VM, MDX23C ran at about 0.12× real time, so a full song takes

@@ -12,7 +12,7 @@ one explicit, user-initiated model download with checksums.
 **Status: Phase 1 (input, separation, stem cleanup).** See
 [docs/PHASE1.md](docs/PHASE1.md) for results, [docs/PHASE0.md](docs/PHASE0.md)
 for the stack spike, [docs/DECISIONS.md](docs/DECISIONS.md) for why things are
-the way they are, and [MODELS.md](MODELS.md) for the separation models and
+the way they are, and [MODELS.md](MODELS.md) (and the app's Components window) for the separation models and
 their licences.
 
 ```bash

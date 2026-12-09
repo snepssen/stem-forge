@@ -35,7 +35,7 @@ do {
             let installed = m["installed"] as? Bool ?? false
             let mb = (m["download_bytes"] as? Double ?? 0) / 1_000_000
             print("\(installed ? "✓" : "·") \(m["id"]!)\(m["default"] as? Bool == true ? "  (default)" : "")")
-            print("    \(m["name"]!) — \(String(format: "%.0f", mb)) MB — licence: \(m["license"]!)")
+            print("    \(m["name"]!) — \(String(format: "%.0f", mb)) MB — licence: \(m["license"]!)\(m["license_class"] as? String == "permissive" ? "" : " ⚠")")
         }
     case "import-models":
         let r = try worker().call("import_models", ["models_dir": AppPaths.models.path, "extra_roots": Array(args.dropFirst())])

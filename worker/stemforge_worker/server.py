@@ -42,7 +42,46 @@ def m_hello(p, ctx):
 
 def m_list_models(p, ctx):
     from . import registry
-    return {"models": [registry.status(p["models_dir"], m) for m in registry.load_registry()]}
+    bench = registry.benchmarks()
+    return {"models": [registry.status(p["models_dir"], m, bench["models"]) for m in registry.load_registry()],
+            "license_classes": registry.license_classes(),
+            "benchmark": {k: bench.get(k) for k in ("machine", "material", "note")}}
+
+
+PERMISSIVE_IDS = {"MIT", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Apache-2.0", "LLVM-exception", "BSL-1.0", "ISC",
+                  "Zlib", "CC0-1.0", "PSF-2.0", "Unlicense", "Python-2.0"}
+PERMISSIVE_CLASSIFIERS = {"MIT License": "MIT", "BSD License": "BSD", "Apache Software License": "Apache-2.0",
+                          "Python Software Foundation License": "PSF-2.0", "ISC License (ISCL)": "ISC",
+                          "zlib/libpng License": "Zlib", "The Unlicense (Unlicense)": "Unlicense"}
+
+
+def _package_license(dist):
+    """(licence text, permissive?) from the package's own metadata."""
+    import re
+    m = dist.metadata
+    expr = m.get("License-Expression")
+    if expr:
+        ids = set(re.findall(r"[A-Za-z0-9.+-]+", expr)) - {"AND", "OR", "WITH"}
+        return expr, ids <= PERMISSIVE_IDS
+    names = [c.split(" :: ")[-1] for c in m.get_all("Classifier") or [] if c.startswith("License ::")]
+    if names:
+        mapped = [PERMISSIVE_CLASSIFIERS.get(n) for n in names]
+        return " AND ".join(x or n for x, n in zip(mapped, names)), all(mapped)
+    text = (m.get("License") or "").strip().splitlines()
+    first = text[0] if text else ""
+    return first or "unknown", first in PERMISSIVE_IDS
+
+
+def m_runtime_info(p, ctx):
+    """What the separation runtime is made of: Python and every installed
+    package, each with the licence its own metadata declares."""
+    import importlib.metadata as md
+    pkgs = []
+    for d in sorted(md.distributions(), key=lambda d: d.metadata["Name"].lower()):
+        lic, ok = _package_license(d)
+        pkgs.append({"name": d.metadata["Name"], "version": d.version, "license": lic, "permissive": ok})
+    return {"python": platform.python_version(), "python_license": "PSF-2.0", "packages": pkgs,
+            "all_permissive": all(x["permissive"] for x in pkgs)}
 
 
 def m_import_models(p, ctx):
@@ -97,7 +136,7 @@ def m_analyze_wav(p, ctx):
     return {"sample_rate": rate, "frames": int(a.shape[1]), "channels": chans}
 
 
-METHODS = {"hello": m_hello, "list_models": m_list_models, "import_models": m_import_models,
+METHODS = {"hello": m_hello, "list_models": m_list_models, "runtime_info": m_runtime_info, "import_models": m_import_models,
            "download_model": m_download_model, "devices": m_devices, "build_project": m_build_project,
            "analyze_wav": m_analyze_wav}
 

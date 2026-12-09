@@ -1,0 +1,45 @@
+{
+  "machine": "Apple M1",
+  "material": "3 Suno songs (Now or Later, Cattle on the Loose, It Smells Like Christmas), 30 s each from 60 s, stems summed into the mix",
+  "models": {
+    "bs-roformer-viperx-1297": {
+      "device": "mps",
+      "overlap": 2,
+      "sdr_db": {
+        "instrumental": 14.39,
+        "vocals": 12.35
+      },
+      "speed_x_realtime": 0.23
+    },
+    "htdemucs": {
+      "device": "mps",
+      "overlap": 0.25,
+      "sdr_db": {
+        "bass": 7.84,
+        "drums": 18.96,
+        "other": 4.9
+      },
+      "speed_x_realtime": 6.03
+    },
+    "htdemucs-6s": {
+      "device": "mps",
+      "overlap": 0.25,
+      "sdr_db": {
+        "bass": 9.43,
+        "drums": 19.74,
+        "other": 6.38
+      },
+      "speed_x_realtime": 4.55
+    },
+    "mdx23c-instvoc-hq": {
+      "device": "mps",
+      "overlap": 2,
+      "sdr_db": {
+        "instrumental": 14.64,
+        "vocals": 12.6
+      },
+      "speed_x_realtime": 1.12
+    }
+  },
+  "note": "Written by scripts/bench-models.py. SDR in dB against Suno's own stems (higher is better); speed in seconds of audio per second of processing (higher is faster), model loading and warm-up excluded."
+}

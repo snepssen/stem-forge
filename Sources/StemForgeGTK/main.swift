@@ -374,7 +374,7 @@ func modelsWindow() {
                 let id = m["id"] as? String ?? ""
                 let installed = m["installed"] as? Bool ?? false
                 let lic = m["license"] as? String ?? "unknown"
-                let flagged = !["MIT", "Apache-2.0", "BSD-3-Clause"].contains(lic)
+                let flagged = (m["license_class"] as? String ?? "") != "permissive"
                 let r = row((m["name"] as? String ?? id) + ((m["default"] as? Bool ?? false) ? "  (default)" : ""),
                             (flagged ? "⚠ " : "") + "Licence: \(lic)")
                 gtk_widget_set_tooltip_text(r, m["license_note"] as? String ?? "")

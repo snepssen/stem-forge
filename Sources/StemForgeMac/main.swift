@@ -7,6 +7,7 @@ import StemForgeKit
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Group {
@@ -51,17 +52,20 @@ struct ContentView: View {
                 }
             }
             ToolbarItem {
-                Button("Models", systemImage: "cpu") { model.showModels = true }
+                Button("Components", systemImage: "shippingbox") { openWindow(id: "components") }
+                    .help("Separation models and other components, with their licences")
             }
         }
         .navigationTitle(model.project?.folder.deletingPathExtension().lastPathComponent ?? "Stem Forge")
         .navigationSubtitle(subtitle)
-        .sheet(isPresented: $model.showModels) { ModelsView() }
         .sheet(item: Binding(get: { model.pendingStems.map(PendingStems.init) }, set: { model.pendingStems = $0?.url })) { p in
             StemsSheet(folder: p.url)
         }
         .alert(item: $model.alert) { a in AlertItemView.make(a) }
-        .onAppear { model.refreshModels(); model.openFromArguments(); model.buildFromArguments() }
+        .onAppear { model.refreshModels(atLaunch: true); model.openFromArguments(); model.buildFromArguments() }
+        .onChange(of: model.wantComponents) { _, want in
+            if want { openWindow(id: "components"); model.wantComponents = false }
+        }
     }
 
     var isRunning: Bool { if case .running = model.phase { return true }; return false }
@@ -230,88 +234,6 @@ struct StemsSheet: View {
     }
 }
 
-struct ModelsView: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Separation Models").font(.headline)
-            List {
-                ForEach(["vocals", "instruments"], id: \.self) { pass in
-                    Section(pass == "vocals" ? "Pass 1: vocals and instrumental" : "Pass 2: instruments") {
-                        ForEach(model.models.filter { $0.pass == pass }) { m in
-                            ModelRow(m: m)
-                        }
-                    }
-                }
-            }
-            .frame(minHeight: 340)
-            if let busy = model.modelsBusy {
-                HStack { ProgressView().controlSize(.small); Text(busy).foregroundStyle(.secondary) }
-            }
-            HStack {
-                Button("Import from UVR5") { model.importModels(from: []) }
-                Button("Import from Folder…") {
-                    let panel = NSOpenPanel()
-                    panel.canChooseDirectories = true
-                    panel.canChooseFiles = false
-                    panel.prompt = "Import"
-                    if panel.runModal() == .OK, let url = panel.url { model.importModels(from: [url]) }
-                }
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-            .disabled(model.modelsBusy != nil)
-        }
-        .padding(20)
-        .frame(width: 640)
-        .onAppear { model.refreshModels() }
-        .alert(item: $model.modelsAlert) { a in AlertItemView.make(a) }
-    }
-}
-
-struct ModelRow: View {
-    @EnvironmentObject var model: AppModel
-    let m: ModelInfo
-
-    var selected: Bool { m.pass == "vocals" ? model.vocalsModel == m.id : model.instrumentsModel == m.id }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                .foregroundStyle(m.installed ? Color.accentColor : .secondary)
-                .onTapGesture { select() }
-                .help(m.installed ? "Use this model" : "Install it first")
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text(m.name)
-                    if m.isDefault { Text("Default").font(.caption).foregroundStyle(.secondary) }
-                }
-                HStack(spacing: 4) {
-                    if m.licenseFlagged { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow) }
-                    Text("Licence: \(m.license)").font(.caption).foregroundStyle(.secondary)
-                }
-                .help(m.licenseNote)
-            }
-            Spacer()
-            if m.installed {
-                Label("Installed", systemImage: "checkmark.circle.fill").labelStyle(.titleAndIcon)
-                    .foregroundStyle(.secondary).font(.callout)
-            } else {
-                Button("Download \(m.sizeText)…") { model.confirmDownload(m) }
-                    .disabled(model.modelsBusy != nil)
-            }
-        }
-        .padding(.vertical, 2)
-    }
-
-    func select() {
-        guard m.installed else { return }
-        if m.pass == "vocals" { model.vocalsModel = m.id } else { model.instrumentsModel = m.id }
-    }
-}
-
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
@@ -359,6 +281,10 @@ struct StemForgeApp: App {
                 Button("Open Project…") { model.openProject() }
             }
         }
+        Window("Components", id: "components") {
+            ComponentsView().environmentObject(model)
+        }
+        .defaultSize(width: 860, height: 600)
         Settings {
             SettingsView().environmentObject(model)
         }

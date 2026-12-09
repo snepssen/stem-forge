@@ -258,8 +258,8 @@ scripts/                 build-mac.sh, linux-dev/ (container for the Linux spike
   overlap 2 (half-overlapping, triangular-faded, reflect-padded edges);
   HT-Demucs its own segment with 25 % overlap. No random shifts. On this M1
   with overlap 2, BS-RoFormer runs at 0.26× real time on the GPU ("Now or
-  Later", 3:38: pass 1 846 s, pass 2 35 s); MDX23C is about 3.4× real time
-  per chunk. The model is a setting. A re-run with the same settings is a
+  Later", 3:38: pass 1 846 s, pass 2 35 s); MDX23C runs at 1.1× real time
+  (measured in D14). The model is a setting. A re-run with the same settings is a
   cache hit and takes seconds.
 - **Determinism:** eval mode, `use_deterministic_algorithms`, fixed thread
   count on CPU. Measured: each architecture's forward pass repeats
@@ -325,3 +325,58 @@ The `.app` carries the worker's code and a link to this checkout's
 `worker/.venv`. A self-contained runtime (python-build-standalone + the
 locked wheels inside the bundle, ~1 GB with torch) is still open, and it's
 Phase 5's to settle.
+
+## D14. The component manager (Mac)
+
+- **What it is.** Stem Forge's code is MIT and ships no models and no
+  ffmpeg. Each of those has its own licence, so a Components window (a
+  native split view, opened from the toolbar or the Window menu) lists every
+  one of them with its licence, how open it is, and how it compares with the
+  alternatives, and the user picks one model per step. It opens by itself on
+  the first launch and on any launch where a chosen model is missing.
+- **Licence classes**, each a coloured badge whose text always says the
+  terms: *permissive*, *permissive with a training-data caveat* (HT-Demucs:
+  MIT, trained partly on research-only MUSDB18-HQ), *no licence published*
+  (BS-RoFormer, MDX23C: all rights reserved by default), *copyleft*
+  (Kim's Mel-RoFormer: GPL-3.0 tag), *non-commercial*. The explanations live
+  in `models.json` beside the models, so MODELS.md and the app say the same.
+- **Openness:** *open source* (code, training code and weights under an
+  open licence: HT-Demucs) or *open weights* (weights published, licence
+  missing or restrictive, training data unpublished: the RoFormers, MDX23C).
+  None of the models is closed; a closed model would need a network service,
+  which Stem Forge does not use.
+- **Faster, better: measured, not quoted.** Published SDR figures come from
+  different test sets and cannot be compared. `scripts/bench-models.py`
+  instead sums Suno's own stems into a mix (so the truth is exact), separates
+  an excerpt with every installed model at the app's settings, and scores
+  SDR against the stems: vocals for step 1, drums/bass/other on the true
+  instrumental for step 2; speed after an untimed warm-up. Results go to
+  `benchmarks.json`, which the app and MODELS.md read. On this M1, 3 songs ×
+  30 s:
+
+  | Model | Speed | Separation |
+  |---|---|---|
+  | BS-RoFormer | 0.23× real time | vocals 12.3 dB |
+  | MDX23C | 1.12× | vocals 12.6 dB |
+  | HT-Demucs 4 stems | 6.0× | drums 19.0, bass 7.8, other 4.9 dB |
+  | HT-Demucs 6 stems | 4.6× | drums 19.7, bass 9.4, other 6.4 dB |
+
+  So on Suno material MDX23C separates vocals as well as BS-RoFormer at about
+  5× the speed, and the 6-stem HT-Demucs beats the 4-stem one on every stem
+  for a 1.3× slowdown. The list tags *Fastest* (≥ 1.15× ahead) and *Best
+  separation* (≥ 0.3 dB ahead); smaller gaps read "same". The first run used
+  each config's own overlap (8 for MDX23C) and was 4× slower than the app;
+  the benchmark now uses the app's overlap 2.
+- **ffmpeg** is listed as an optional tool. Stem Forge finds the user's copy
+  (Homebrew, MacPorts, `$PATH`, or one the user picks), runs `ffmpeg
+  -version`, and reads the licence of that build from its configure flags:
+  LGPL by default, GPL with `--enable-gpl` (v3 with `--enable-version3`),
+  non-redistributable with `--enable-nonfree`. This Mac's Homebrew build is
+  GPL-3.0-or-later. It is not used yet (export, Phase 5).
+- **The separation runtime** (Python and the worker's packages) is shown as
+  included, with the licence each package's own metadata declares; all are
+  permissive (MIT, BSD, Apache-2.0, PSF, Zlib…), so bundling it in Phase 5
+  keeps Stem Forge MIT.
+- **Linux:** the worker side (licence classes, measurements, runtime
+  licences) is shared; the GTK window still shows the Phase 1 model list and
+  catches up when Linux gets its turn.

@@ -12,11 +12,26 @@ from pathlib import Path
 from . import wavio
 
 REGISTRY_PATH = Path(__file__).with_name("models.json")
+BENCHMARKS_PATH = Path(__file__).with_name("benchmarks.json")
 
 
 def load_registry():
     with open(REGISTRY_PATH) as f:
         return json.load(f)["models"]
+
+
+def license_classes():
+    with open(REGISTRY_PATH) as f:
+        return json.load(f).get("license_classes", {})
+
+
+def benchmarks():
+    """Measurements written by scripts/bench-models.py: every installed model
+    on the same Suno material, so they can be compared with each other."""
+    if not BENCHMARKS_PATH.is_file():
+        return {"models": {}}
+    with open(BENCHMARKS_PATH) as f:
+        return json.load(f)
 
 
 def model_by_id(model_id):
@@ -63,7 +78,7 @@ def verify_file(path, spec, force=False):
     return True
 
 
-def status(models_dir, model):
+def status(models_dir, model, measured=None):
     d = model_dir(models_dir, model)
     files = []
     for spec in model["files"]:
@@ -72,7 +87,12 @@ def status(models_dir, model):
     return {
         "id": model["id"], "name": model["name"], "pass": model["pass"], "arch": model["arch"],
         "default": bool(model.get("default")), "stems": model["stems"],
+        "summary": model.get("summary", ""), "maker": model.get("maker", ""),
         "license": model["license"], "license_note": model["license_note"],
+        "license_class": model.get("license_class", "no-licence"),
+        "openness": model.get("openness", ""), "openness_note": model.get("openness_note", ""),
+        "uvr_names": model.get("uvr_names", []),
+        "measured": (measured if measured is not None else benchmarks()["models"]).get(model["id"]),
         "installed": all(f["verified"] for f in files),
         "download_bytes": sum(s["size"] for s in model["files"]),
         "urls": [s["url"] for s in model["files"]],
