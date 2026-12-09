@@ -57,5 +57,24 @@ import Testing
         #expect(null.passed, "\(null)")
         // Reopening the project and running it again gives the same answer.
         #expect(try Project(folder: project.folder).nullTest().residualPeakDBFS == null.residualPeakDBFS)
+
+        // Phase 3: the auto-mix on the same project, for two profiles, twice.
+        let worker = try WorkerClient(python: py, script: script)
+        for profile in [LoudnessProfile.named("youtube")!, LoudnessProfile.named("car")!] {
+            let plan = try AutoMix.run(project, worker: worker, ffmpeg: nil, profile: profile)
+            let lufs = try #require(plan.after.integratedLUFS)
+            // Either on target, or below it with the log saying the song tops out there.
+            let toppedOut = plan.decisions.contains { $0.text.contains("can't be reached") }
+            #expect(abs(lufs - profile.integratedLUFS) <= 0.1 || (toppedOut && lufs < profile.integratedLUFS), "\(profile.id): \(lufs)")
+            #expect((plan.after.truePeakDBTP ?? 0) <= profile.truePeakDBTP + 0.05)
+            #expect(plan.decisions.contains { $0.target == "bass" && $0.control == "harmonics" })
+            #expect(plan.decisions.contains { $0.target == "vocals" && $0.text.contains("high-pass") })
+            #expect(plan.decisions.contains { $0.target == "master" && $0.control == "limiter" })
+            #expect(plan.settings.stems["bass"]?.monoBelowHz == AutoMix.bassMonoHz)
+            let again = try AutoMix.run(Project(folder: project.folder), worker: worker, ffmpeg: nil, profile: profile)
+            #expect(again.settings == plan.settings)
+            #expect(again.decisions == plan.decisions)
+            #expect(try project.loadMix()?.settings == plan.settings)
+        }
     }
 }

@@ -1,0 +1,8 @@
+{
+  "format": "stem-forge-profile",
+  "id": "youtube",
+  "name": "YouTube",
+  "integrated_lufs": -14.0,
+  "true_peak_dbtp": -1.0,
+  "about": "YouTube plays everything at about −14 LUFS and turns louder uploads down to that. Mastering louder only buys more limiting, which flattens the kick and the bass, and gains nothing once YouTube turns it down. At −14 the limiter has little to do, so the headroom stays in the music as punch. The −1 dBTP ceiling leaves room for the overshoot YouTube's own AAC/Opus encode adds."
+}

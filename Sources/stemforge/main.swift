@@ -11,6 +11,11 @@ import StemForgeKit
 //   stemforge null <project-folder>          re-run the bypass null test
 //   stemforge analyze <project-folder> [--force] [--ffmpeg PATH] [--no-ffmpeg]
 //                                            (re)write analysis.json and print its summary
+//   stemforge profiles                       the loudness profiles (built in, and yours)
+//   stemforge mix <project-folder> [--profile youtube|streaming|car|custom|ID] [--render out.wav]
+//                                            the one-button auto-mix: writes mix.json, prints the log
+//   stemforge album <project-folder>… [--profile ID]
+//                                            auto-mix every track against one shared target
 
 let args = Array(CommandLine.arguments.dropFirst())
 func value(_ flag: String) -> String? {
@@ -102,6 +107,56 @@ do {
         print("\n\(project.analysisURL.path)\(r.cached ? " (up to date)" : String(format: ", took %.0f s", Date().timeIntervalSince(t0)))")
         print(String(format: "%d frames of %.0f ms, %d tracks, %d sections, %d masking pairs",
                      a.frameCount, a.frameS * 1000, a.tracks.count, a.sections.count, a.masking.pairs.count))
+    case "profiles":
+        for p in LoudnessProfile.all() {
+            print(String(format: "%-10@ %-12@ %6.1f LUFS  %5.1f dBTP", p.id as NSString, p.name as NSString, p.integratedLUFS, p.truePeakDBTP))
+        }
+        print("\nyours: \(LoudnessProfile.userFolder.path)")
+    case "mix", "album":
+        let flagsWithValue: Set = ["--profile", "--render", "--ffmpeg"]
+        var folders: [String] = []
+        var i = 1
+        while i < args.count {
+            if flagsWithValue.contains(args[i]) { i += 2; continue }
+            if !args[i].hasPrefix("--") { folders.append(args[i]) }
+            i += 1
+        }
+        guard !folders.isEmpty, command == "album" || folders.count == 1 else { fail("usage: stemforge \(command) <project-folder>\(command == "album" ? "…" : "") [--profile ID]") }
+        let pid = value("--profile") ?? "youtube"
+        guard let profile = LoudnessProfile.named(pid) else { fail("no profile \(pid); see stemforge profiles") }
+        let w = try worker()
+        let ff = ffmpegPath()
+        var projects: [Project] = []
+        for f in folders {
+            let project = try Project(folder: URL(fileURLWithPath: f))
+            try project.analyze(worker: w, ffmpeg: ff, progress: { f, s in bar(f, "analysis: \(s)") }, log: { _ in })
+            projects.append(project)
+        }
+        FileHandle.standardError.write(Data("\r\u{1B}[K".utf8))
+        let t0 = Date()
+        let plans: [MixPlan]
+        if command == "album" {
+            plans = try AutoMix.album(projects, worker: w, ffmpeg: ff, profile: profile, progress: bar) { line in
+                FileHandle.standardError.write(Data("\r\u{1B}[K".utf8)); print("  \(line)")
+            }
+        } else {
+            plans = [try AutoMix.run(projects[0], worker: w, ffmpeg: ff, profile: profile, progress: bar)]
+        }
+        FileHandle.standardError.write(Data("\r\u{1B}[K".utf8))
+        for (project, plan) in zip(projects, plans) {
+            print("\n\(project.folder.lastPathComponent) — \(plan.profile.name)")
+            for d in plan.decisions { print("  • \(d.text)") }
+            print("  \(project.mixURL.path)")
+            if let out = value("--render"), command == "mix" {
+                // A listening copy; the real export (with its report) is Phase 5.
+                plan.settings.apply(to: project.mixer, groups: project.file.stems.map(\.group))
+                project.mixer.reset()
+                let buf = project.mixer.renderOffline(frames: project.mixer.length)
+                try WAV.write24(buf, to: URL(fileURLWithPath: out))
+                print("  rendered \(out)")
+            }
+        }
+        print(String(format: "took %.0f s", Date().timeIntervalSince(t0)))
     default:
         fail("unknown command \(command)")
     }

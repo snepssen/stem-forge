@@ -1,0 +1,8 @@
+{
+  "format": "stem-forge-profile",
+  "id": "car",
+  "name": "Car / Loud",
+  "integrated_lufs": -9.0,
+  "true_peak_dbtp": -1.0,
+  "about": "For playback that isn't normalised (a USB stick in the car, a DJ set, a Bluetooth box at a party): about −9 LUFS, as loud as current commercial masters. It costs dynamics: the limiter works hard, and the log says how hard."
+}
