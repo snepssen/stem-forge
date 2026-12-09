@@ -1,0 +1,6 @@
+.spike
+.build
+build
+worker/.venv
+.git
+**/__pycache__

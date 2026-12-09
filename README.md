@@ -9,15 +9,21 @@ this track and its own stems. Nothing is matched to another song.
 No telemetry, no analytics, no crash reporting, no updater, no network, except
 one explicit, user-initiated model download with checksums.
 
-**Status: Phase 0 (stack spike).** See [docs/PHASE0.md](docs/PHASE0.md) for the
-measurements and [docs/DECISIONS.md](docs/DECISIONS.md) for why the stack is what it is.
+**Status: Phase 1 (input, separation, stem cleanup).** See
+[docs/PHASE1.md](docs/PHASE1.md) for results, [docs/PHASE0.md](docs/PHASE0.md)
+for the stack spike, [docs/DECISIONS.md](docs/DECISIONS.md) for why things are
+the way they are, and [MODELS.md](MODELS.md) for the separation models and
+their licences.
 
 ```bash
-swift test                                   # core tests, macOS or Linux
+scripts/setup-worker.sh                      # the worker's pinned Python env (worker/.venv)
+swift test                                   # core + pipeline tests, macOS or Linux
 scripts/build-mac.sh                         # build/Stem Forge.app
-swift build -c release --product sf-spike
-.build/release/sf-spike gen /tmp/stems       # six synthetic stems
-.build/release/sf-spike run /tmp/stems /tmp/out   # live + offline + null test + worker
+swift build -c release --product stemforge
+.build/release/stemforge models              # what is installed, with licences
+.build/release/stemforge import-models       # copy pinned models from a UVR5 install
+.build/release/stemforge build song.wav      # mode A: separate, clean up, null test
+.build/release/stemforge build "Song Stems" [--original song.wav]   # mode B: Suno stems
 ```
 
 MIT licence. See [LICENSE](LICENSE).

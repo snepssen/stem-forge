@@ -129,6 +129,8 @@ played *after* the last change.
 
 ## D5. Licences: one question for you (Phase 0)
 
+**Approved 2026-12-09** as proposed below.
+
 The brief says MIT/BSD/Apache/zlib only, no GPL/LGPL. Three facts collide with
 a literal reading:
 
@@ -190,3 +192,136 @@ Sources/sf-spike/        headless measurements, both platforms
 worker/                  Python worker
 scripts/                 build-mac.sh, linux-dev/ (container for the Linux spike)
 ```
+
+## D8. Worker dependencies, and what was left out (Phase 1)
+
+- **Pinned set** (`worker/requirements.in` → hashed lockfiles): torch 2.15
+  (BSD-3), numpy, scipy (BSD), einops (MIT), rotary-embedding-torch (MIT),
+  beartype (MIT), PyYAML (MIT), packaging (Apache/BSD), and their
+  dependencies, all BSD/MIT/Apache/PSF. Python 3.12 in `worker/.venv`, built
+  by `scripts/setup-worker.sh`. Installing is a developer/build step; the app
+  never runs `pip` and never installs anything.
+- **Linux uses PyTorch's CPU-only build** (`requirements-linux-*.lock`). The
+  default PyPI wheels on Linux pull in NVIDIA's CUDA runtime (`nvidia-*`,
+  `cuda-toolkit`), which is under NVIDIA's own licence, not a permissive one.
+  GPU separation on Linux would need your OK first.
+- **Left out on purpose:** the `audio-separator` package (pulls in `diffq`,
+  CC BY-NC 4.0, and `pydub`/`requests`), `librosa` (pulls in `soxr`, LGPL),
+  `soundfile` (`libsndfile`, LGPL), `requests`, `tqdm`. WAV reading/writing,
+  Slaney mel filters and resampling (scipy `resample_poly`) are our own code.
+- **Vendored architecture code** (`worker/stemforge_worker/arch/`): the
+  BS-/Mel-RoFormer, MDX23C (TFC-TDF v3) and HT-Demucs model definitions from
+  the `audio-separator` 0.49.1 sdist (MIT; sha256 `df52cb60…ba85`), which in
+  turn carry Demucs (MIT) and lucidrains' RoFormer code (MIT). Imports made
+  relative, `librosa` replaced by our mel filters, `julius` (only used by
+  Demucs v1–v3) replaced by a stub that raises. Licence kept beside it.
+- **One thing to know:** Linux torch wheels bundle `libgomp` (GCC's OpenMP
+  runtime, GPL-3 with the GCC Runtime Library Exception, which allows use
+  from non-GPL code). It's part of the toolchain in the same way as the
+  OS libraries D5 covers; I'm noting it rather than treating it as a new
+  dependency.
+
+## D9. Models: never bundled, pinned, loaded safely (Phase 1)
+
+- `models.json` pins every file by size and SHA-256, with its licence and a
+  note; `MODELS.md` is generated from it. A file that doesn't match is
+  refused whether it was downloaded or imported.
+- **Getting models:** *Import from UVR5* looks in the usual UVR5 install
+  folders (plus any folder you pick) by file name, checks the hash and copies
+  (`.part` + rename). *Download…* is the one network action: a confirmation
+  names the hosts, size and licence first. `download.py` is the only module
+  that imports `urllib`, and only the `download_model` request loads it.
+- **Store:** `~/Library/Application Support/Stem Forge/models` (macOS),
+  `$XDG_DATA_HOME/stem-forge/models` (Linux); `STEMFORGE_MODELS` overrides.
+  A `.verified` stamp (size, mtime, hash) saves re-hashing 600 MB files on
+  every start.
+- **Safe loading:** checkpoints are opened with `torch.load(weights_only=True)`,
+  so a model file can't run code. HT-Demucs checkpoints pickle their class
+  and arguments, so exactly those globals are allow-listed (the vendored
+  `HTDemucs` class, `Fraction`, numpy dtypes). YAML configs go through a
+  `SafeLoader` that additionally accepts only `!!python/tuple`.
+- **Defaults:** pass 1 BS-RoFormer viperx ep 317, pass 2 HT-Demucs 4-stem.
+  Mel-RoFormer (Kim) is offered but not default because its upstream
+  repository is tagged GPL-3.0. Every model is flagged in some way; see
+  MODELS.md.
+
+## D10. Separation: two passes, deterministic, cached (Phase 1)
+
+- **Rates:** the models are trained at 44.1 kHz. A 48 kHz song is resampled
+  to 44.1 kHz (polyphase, float64), separated, and the stems resampled back
+  and trimmed/padded to the exact original length.
+- **Pass 1** gives vocals; instrumental = mix − vocals (float64). **Pass 2**
+  runs HT-Demucs on the instrumental. Its own "vocals" output (what pass 1 left
+  behind: harmonies, doubles, bleed) is kept as `instrumental_vocals` and
+  goes to Backing Vocals.
+- **Chunking** is fixed: RoFormer/MDX23C chunks from the model config with
+  overlap 2 (half-overlapping, triangular-faded, reflect-padded edges);
+  HT-Demucs its own segment with 25 % overlap. No random shifts. On this M1
+  with overlap 2, BS-RoFormer runs at 0.26× real time on the GPU ("Now or
+  Later", 3:38: pass 1 846 s, pass 2 35 s); MDX23C is about 3.4× real time
+  per chunk. The model is a setting. A re-run with the same settings is a
+  cache hit and takes seconds.
+- **Determinism:** eval mode, `use_deterministic_algorithms`, fixed thread
+  count on CPU. Measured: each architecture's forward pass repeats
+  bit-identically on MPS (BS-RoFormer, MDX23C, HT-Demucs) and on CPU (MDX23C,
+  HT-Demucs); the whole pipeline (default models, MPS, 30 s of "Now or
+  Later", empty cache both times) produced bit-identical raw outputs and
+  stems twice. MPS and CPU run different float32 kernels and aren't expected
+  to match each other, so **the device is part of the cache key** and of the
+  project's settings: "same input + settings → same output" holds per device.
+- **Cache:** `<project>/cache/separation/<key>/` holds the raw stems as
+  32-bit float WAVs plus a manifest. The key is a hash of the decoded audio,
+  rate, model ids and file hashes, overlaps, device and a pipeline version.
+  A re-run checks each cached file's hash and skips both passes.
+
+## D11. Stem cleanup (Phase 1)
+
+One code path for both modes, in the worker (`cleanup.py`), every decision
+written as a plain-language line in the project's log.
+
+- **Groups:** by name first (Suno's names, Demucs's names), by content when a
+  name says nothing (> 60 % of energy below 120 Hz → Bass, else
+  Melodic/Other).
+- **Empty:** a stem is dropped if fewer than 1 % of its 100 ms frames are above
+  −55 dBFS. What it holds stays in the residual, so nothing is lost.
+- **Bleed:** pairs are checked quietest-first. A stem whose full-band
+  correlation with a louder stem is ≥ 0.5, or which has ≥ 85 % of its energy
+  in one band where it correlates ≥ 0.5 with a stem that has more energy there,
+  is merged into that stem's group. Correlation is computed from
+  non-overlapping 8192-point spectra, which makes the energies exact.
+- **Residual = original − Σ kept groups**, in float64, stored as float32.
+  Then Σ groups + residual equals the original to float32 precision; the null
+  test checks it through the DSP core (D12). Thresholds are named constants
+  in one place, logged with each project, for Phase 2 to tune.
+- **Mode B and Suno's master:** Suno's stems are rendered apart from its
+  mastered mix: on two album tracks they correlate 0.95 with it, and they sum
+  1–2 dB louder with peaks above 0 dBFS. With the master given as the
+  original, the residual is −7 to −9 dB relative, a large part of the sound.
+  So the original is optional: without it the stems are the song, the
+  residual is silent, and the reference for the null test is their sum
+  (saved as `reference.wav`).
+
+## D12. Projects and the null test (Phase 1)
+
+- **Folder:** `<song> (Stem Forge)/` next to the source, or inside a folder
+  you choose. Inputs are only read. Inside: `project.json` (format version,
+  app version, input path and audio hash, mode, settings, stems, the full
+  decision log, the null result, and the worker's complete answer),
+  `stems/*.wav` (32-bit float), `cache/`, and `reference.wav` when needed.
+- **Null test:** every stem's parameters at defaults (no EQ, no compressor,
+  0 dB, centre), rendered offline by the same core that plays live, compared
+  with the original: pass at ≤ −90 dBFS peak. It runs at the end of every
+  build and is stored in the project. On the real tracks so far it's
+  bit-identical. `swift test` runs it on synthetic material with an empty
+  stem and a bleed stem.
+- **Live parameter changes:** `sf_engine_set_stem_params` now posts to a
+  per-stem seqlock mailbox; the audio thread takes new parameters at the start
+  of a render call (or on reset) and never waits. Offline renders set
+  parameters before rendering, so determinism is unchanged.
+
+## D13. Phase 1 packaging (dev build)
+
+The `.app` carries the worker's code and a link to this checkout's
+`worker/.venv`. A self-contained runtime (python-build-standalone + the
+locked wheels inside the bundle, ~1 GB with torch) is still open, and it's
+Phase 5's to settle.

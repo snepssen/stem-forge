@@ -6,14 +6,16 @@
 set -euo pipefail
 # Build from a copy on the container's own case-sensitive filesystem, as a
 # real Linux checkout would be (the mount from macOS is case-insensitive).
-rm -rf /tmp/src && cp -R /src /tmp/src && rm -rf /tmp/src/.build /tmp/src/build
+# Source only: .spike holds gigabytes of models and projects.
+rm -rf /tmp/src && mkdir -p /tmp/src
+tar -C /src --exclude=./.spike --exclude=./.build --exclude=./build --exclude=./worker/.venv --exclude=./.git -cf - . | tar -C /tmp/src -xf -
 cd /tmp/src
 STEMS="$1"; OUT="$2"
 SCRATCH=/tmp/sfbuild
 swift build -c release --scratch-path "$SCRATCH" 2>&1 | grep -E "error|warning: |Compiling|Build complete" | grep -v "^.*Compiling" || true
 swift test --scratch-path "$SCRATCH" 2>&1 | grep -E "passed after|failed|issue" || true
 BIN="$SCRATCH/release"
-export STEMFORGE_WORKER=/tmp/src/worker/stemforge_worker.py
+export STEMFORGE_WORKER=/tmp/src/worker/main.py
 
 pulseaudio -D --exit-idle-time=-1 --system=false -n \
   --load="module-null-sink sink_name=spike rate=48000 channels=2" \

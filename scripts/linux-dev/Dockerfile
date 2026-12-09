@@ -4,5 +4,12 @@
 # to be paced by, and xvfb to open the window without a display.
 FROM swift:6.4-noble
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
-      libgtk-4-dev libadwaita-1-dev xvfb xauth python3 pulseaudio pulseaudio-utils \
+      libgtk-4-dev libadwaita-1-dev xvfb xauth python3 python3-venv pulseaudio pulseaudio-utils \
     && rm -rf /var/lib/apt/lists/*
+# The worker's pinned environment (Phase 1), CPU-only PyTorch. Build with the
+# repository as context:  docker build -f scripts/linux-dev/Dockerfile .
+COPY worker/requirements-linux-aarch64.lock worker/requirements-linux-x86_64.lock /opt/worker/
+RUN python3 -m venv /opt/worker/.venv \
+    && /opt/worker/.venv/bin/pip install --no-cache-dir --require-hashes \
+         --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple \
+         -r /opt/worker/requirements-linux-$(uname -m).lock
