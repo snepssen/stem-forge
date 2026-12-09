@@ -54,13 +54,92 @@ typedef struct {
     double makeup_db;
 } sf_compressor;
 
+/* A dynamic band: a cut that follows a key signal (Phase 3).
+ *   shape BAND: y = x + (g − 1)·bandpass(x), a bell that dips by the cut
+ *   shape WIDE: y = g·x, the whole stem (a ducker)
+ * The key is this stem's own signal at this point of the chain (key_stem
+ * −1) or another stem's unprocessed source, band-passed at key_freq_hz
+ * (0 = unfiltered). cut = (key level − threshold)·(1 − 1/ratio), at most
+ * max_cut_db, smoothed with attack/release. */
+typedef enum { SF_DYN_OFF = 0, SF_DYN_BAND = 1, SF_DYN_WIDE = 2 } sf_dyn_shape;
+
+typedef struct {
+    int32_t shape;         /* sf_dyn_shape */
+    double freq_hz;        /* BAND: centre */
+    double q;
+    int32_t key_stem;      /* −1 = self */
+    double key_freq_hz;    /* 0 = unfiltered */
+    double key_q;
+    double threshold_db;
+    double ratio;
+    double max_cut_db;     /* > 0 */
+    double attack_ms;
+    double release_ms;
+} sf_dyn_band;
+
+#define SF_MAX_DYN_BANDS 3
+
+/* Psychoacoustic bass: the stem's low band (below cutoff_hz, mono) drives
+ * a level-independent waveshaper (Chebyshev T2/T3 on the envelope-normalised
+ * signal), whose 2nd and 3rd harmonics are added back so a note the speaker
+ * can't play is heard from its overtones. */
+typedef struct {
+    int32_t enabled;
+    double cutoff_hz;
+    double amount;         /* harmonics level against the low band, 0..1 */
+    double second;         /* share of the 2nd harmonic, 0..1; the rest is 3rd */
+} sf_harmonics;
+
+/* Two envelope followers (fast, slow); where the fast one leads, the hit's
+ * attack is lifted by attack·(fast − slow) dB, at most max_db; where it
+ * trails, the tail is scaled by sustain (negative shortens it). */
+typedef struct {
+    int32_t enabled;
+    double attack;         /* 0..1 */
+    double sustain;        /* −1..1 */
+    double max_db;
+} sf_transient;
+
 typedef struct {
     sf_eq_band eq[SF_MAX_EQ_BANDS];
     sf_compressor comp;
     double gain_db;        /* fader */
     double pan;            /* -1 .. +1, constant-power, applied to the stereo image as balance */
     int32_t mute;
+    /* Phase 3. Chain order: mono below → dynamic bands → EQ → harmonics →
+     * transient shaper → compressor → fader/pan. */
+    double mono_below_hz;  /* 0 = off; side signal high-passed (4th order) */
+    sf_dyn_band dyn[SF_MAX_DYN_BANDS];
+    sf_harmonics harmonics;
+    sf_transient transient;
 } sf_stem_params;
+
+/* The master bus: EQ → glue compressor → drive → true-peak limiter.
+ * The limiter looks ahead and detects peaks between samples (4×
+ * oversampled); its delay is constant (sf_engine_latency) and the engine
+ * compensates it, so the output stays aligned with the stems whether the
+ * limiter is on or not. */
+typedef struct {
+    int32_t enabled;
+    double ceiling_dbtp;
+    double release_ms;
+} sf_limiter;
+
+typedef struct {
+    sf_eq_band eq[SF_MAX_EQ_BANDS];
+    sf_compressor comp;
+    double drive_db;
+    sf_limiter limiter;
+} sf_master_params;
+
+/* Gain reduction on the master, accumulated since the last reset of the
+ * stats (sf_engine_reset_master_stats). */
+typedef struct {
+    uint64_t frames;
+    double comp_gr_sum_db, comp_gr_max_db;
+    double limiter_gr_sum_db, limiter_gr_max_db;
+    uint64_t limiter_active_frames;   /* frames with more than 0.1 dB reduction */
+} sf_master_stats;
 
 /* Timing of the render calls, for proving the live path is glitch-free. */
 typedef struct {
@@ -86,6 +165,15 @@ int32_t sf_engine_add_stem(sf_engine *e, const float *left, const float *right, 
  * takes effect at the start of the next sf_engine_render or sf_engine_reset. */
 void sf_engine_set_stem_params(sf_engine *e, int32_t stem, const sf_stem_params *p);
 void sf_stem_params_default(sf_stem_params *p);
+void sf_engine_set_master_params(sf_engine *e, const sf_master_params *p);
+void sf_master_params_default(sf_master_params *p);
+
+/* Frames the output lags the input by internally; sf_engine_reset primes the
+ * chain with them, so the host never sees it. Constant for an engine. */
+uint32_t sf_engine_latency(const sf_engine *e);
+
+void sf_engine_master_stats(const sf_engine *e, sf_master_stats *out);
+void sf_engine_reset_master_stats(sf_engine *e);
 
 /* Clears every filter, detector and smoother, and moves the playhead. */
 void sf_engine_reset(sf_engine *e, uint64_t playhead);
@@ -104,6 +192,20 @@ uint64_t sf_engine_captured(const sf_engine *e);
 
 void sf_engine_stats(const sf_engine *e, sf_render_stats *out);
 void sf_engine_reset_stats(sf_engine *e);
+
+/* BS.1770-4 / EBU R 128 measurement of a rendered stereo buffer:
+ * integrated loudness (gated, 400 ms blocks every 100 ms), loudness range
+ * (EBU Tech 3342), maximum short-term (3 s) loudness, true peak (4×
+ * oversampled) and sample peak. −999 where there is nothing to measure. */
+typedef struct {
+    double integrated_lufs;
+    double lra_lu;
+    double max_short_term_lufs;
+    double true_peak_dbtp;
+    double sample_peak_dbfs;
+} sf_loudness;
+
+void sf_measure_loudness(const float *l, const float *r, uint64_t frames, double sample_rate, sf_loudness *out);
 
 /* 24-bit quantisation, identical on every platform: round half away from
  * zero on x * 2^23, then clamp. Writes 3 little-endian bytes per sample,

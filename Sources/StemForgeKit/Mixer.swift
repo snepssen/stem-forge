@@ -43,7 +43,24 @@ public final class Mixer: @unchecked Sendable {
         sf_engine_set_stem_params(engine, Int32(stem), &p)
     }
 
+    public func setMaster(_ params: sf_master_params) {
+        var p = params
+        sf_engine_set_master_params(engine, &p)
+    }
+
     public func reset(playhead: Int = 0) { sf_engine_reset(engine, UInt64(playhead)) }
+
+    /// Frames the core's output lags its input internally (the limiter's
+    /// lookahead); the core primes them on reset, so hosts never see it.
+    public var latency: Int { Int(sf_engine_latency(engine)) }
+
+    public var masterStats: sf_master_stats {
+        var s = sf_master_stats()
+        sf_engine_master_stats(engine, &s)
+        return s
+    }
+
+    public func resetMasterStats() { sf_engine_reset_master_stats(engine) }
 
     public var playhead: Int { Int(sf_engine_playhead(engine)) }
 
@@ -55,6 +72,7 @@ public final class Mixer: @unchecked Sendable {
             p.mute = muted.contains(i) ? 1 : 0
             setParams(i, p)
         }
+        setMaster(.defaults)
     }
 
     public func resetStats() { sf_engine_reset_stats(engine) }
@@ -114,7 +132,59 @@ public final class Mixer: @unchecked Sendable {
     }
 }
 
+public extension sf_master_params {
+    static var defaults: sf_master_params {
+        var p = sf_master_params()
+        sf_master_params_default(&p)
+        return p
+    }
+
+    mutating func setBand(_ index: Int, _ type: sf_eq_type, _ freq: Double, _ gainDb: Double = 0, q: Double = 0.707) {
+        let band = sf_eq_band(type: Int32(type.rawValue), freq_hz: freq, gain_db: gainDb, q: q)
+        withUnsafeMutablePointer(to: &eq) { tuple in
+            tuple.withMemoryRebound(to: sf_eq_band.self, capacity: Int(SF_MAX_EQ_BANDS)) { $0[index] = band }
+        }
+    }
+}
+
+public struct Loudness: Codable, Sendable, Equatable {
+    public var integratedLUFS: Double?
+    public var lraLU: Double?
+    public var maxShortTermLUFS: Double?
+    public var truePeakDBTP: Double?
+    public var samplePeakDBFS: Double?
+
+    /// BS.1770 / R 128 through the core (the same definitions as the worker's analysis).
+    public static func measure(_ b: StereoBuffer) -> Loudness {
+        var m = sf_loudness()
+        b.left.withUnsafeBufferPointer { l in
+            b.right.withUnsafeBufferPointer { r in
+                sf_measure_loudness(l.baseAddress, r.baseAddress, UInt64(b.frames), b.sampleRate, &m)
+            }
+        }
+        func v(_ x: Double) -> Double? { x <= -998 ? nil : x }
+        return Loudness(integratedLUFS: v(m.integrated_lufs), lraLU: v(m.lra_lu), maxShortTermLUFS: v(m.max_short_term_lufs),
+                        truePeakDBTP: v(m.true_peak_dbtp), samplePeakDBFS: v(m.sample_peak_dbfs))
+    }
+}
+
 public extension sf_stem_params {
+    mutating func setDyn(_ index: Int, _ band: sf_dyn_band) {
+        withUnsafeMutablePointer(to: &dyn) { tuple in
+            tuple.withMemoryRebound(to: sf_dyn_band.self, capacity: Int(SF_MAX_DYN_BANDS)) { $0[index] = band }
+        }
+    }
+
+    func dynBand(_ index: Int) -> sf_dyn_band {
+        var d = dyn
+        return withUnsafePointer(to: &d) { $0.withMemoryRebound(to: sf_dyn_band.self, capacity: Int(SF_MAX_DYN_BANDS)) { $0[index] } }
+    }
+
+    func eqBand(_ index: Int) -> sf_eq_band {
+        var e = eq
+        return withUnsafePointer(to: &e) { $0.withMemoryRebound(to: sf_eq_band.self, capacity: Int(SF_MAX_EQ_BANDS)) { $0[index] } }
+    }
+
     static var defaults: sf_stem_params {
         var p = sf_stem_params()
         sf_stem_params_default(&p)
