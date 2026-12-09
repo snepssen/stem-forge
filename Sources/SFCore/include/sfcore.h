@@ -168,6 +168,11 @@ void sf_stem_params_default(sf_stem_params *p);
 void sf_engine_set_master_params(sf_engine *e, const sf_master_params *p);
 void sf_master_params_default(sf_master_params *p);
 
+/* Monitoring only: a gain after the master, for loudness-matched A/B. Set
+ * it back to 0 dB before rendering anything that is kept. Takes effect at
+ * the next render call, gliding over 20 ms. */
+void sf_engine_set_monitor_gain(sf_engine *e, double db);
+
 /* Frames the output lags the input by internally; sf_engine_reset primes the
  * chain with them, so the host never sees it. Constant for an engine. */
 uint32_t sf_engine_latency(const sf_engine *e);

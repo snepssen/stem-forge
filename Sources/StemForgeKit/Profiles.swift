@@ -27,7 +27,7 @@ public struct LoudnessProfile: Codable, Sendable, Equatable, Identifiable {
 
     public static func all() -> [LoudnessProfile] {
         var byID: [String: LoudnessProfile] = [:]
-        for folder in [Bundle.module.url(forResource: "Profiles", withExtension: nil), userFolder].compactMap({ $0 }) {
+        for folder in [builtInFolder, userFolder].compactMap({ $0 }) {
             let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
             for f in files.filter({ $0.pathExtension == "json" }).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
                 if let p = try? JSONDecoder().decode(LoudnessProfile.self, from: Data(contentsOf: f)), p.format == "stem-forge-profile" {
@@ -38,6 +38,26 @@ public struct LoudnessProfile: Codable, Sendable, Equatable, Identifiable {
         return byID.values.sorted {
             (order.firstIndex(of: $0.id) ?? 99, $0.name) < (order.firstIndex(of: $1.id) ?? 99, $1.name)
         }
+    }
+
+    /// The profiles shipped with Stem Forge. Looked up by hand rather than
+    /// through Bundle.module, which stops the program when its bundle isn't
+    /// where the toolchain expects (a hand-assembled .app, the CLI inside it).
+    static var builtInFolder: URL? {
+        let fm = FileManager.default
+        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent()
+        var bases: [URL] = [Bundle.main.resourceURL, Bundle.main.bundleURL, exe, exe.appendingPathComponent("../Resources")].compactMap { $0 }
+        bases = bases.map { $0.standardizedFileURL }
+        for base in bases {
+            for name in ["StemForge_StemForgeKit.bundle", "StemForge_StemForgeKit.resources"] {
+                for sub in ["Profiles", "Contents/Resources/Profiles"] {
+                    let u = base.appendingPathComponent(name).appendingPathComponent(sub)
+                    if fm.fileExists(atPath: u.path) { return u }
+                }
+            }
+        }
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Profiles")
+        return fm.fileExists(atPath: source.path) ? source : nil
     }
 
     public static func named(_ id: String) -> LoudnessProfile? { all().first { $0.id == id } }

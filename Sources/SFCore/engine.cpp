@@ -132,6 +132,8 @@ struct sf_engine {
     uint64_t length = 0;
     uint64_t inPos = 0;        // next input frame; the output lags it by the latency
     Master master;
+    std::atomic<double> monitorTarget{1.0};
+    sf::Smoothed monitor;
 
     double mixL[kChunk], mixR[kChunk];
 
@@ -210,6 +212,7 @@ sf_engine *sf_engine_create(double sample_rate) {
     e->master.limiter.setup(sample_rate);
     sf_master_params_default(&e->master.params);
     e->master.drive.setTime(20, sample_rate);
+    e->monitor.setTime(20, sample_rate);
     e->master.design(sample_rate);
     e->master.reset();
     sf_engine_reset_stats(e);
@@ -247,6 +250,10 @@ void sf_engine_set_master_params(sf_engine *e, const sf_master_params *p) {
 
 uint32_t sf_engine_latency(const sf_engine *e) { return e->master.limiter.latency; }
 
+void sf_engine_set_monitor_gain(sf_engine *e, double db) {
+    e->monitorTarget.store(db == 0.0 ? 1.0 : sf::dbToGain(db), std::memory_order_relaxed);
+}
+
 static void processChunk(sf_engine *e, float *outL, float *outR, uint32_t n);
 
 void sf_engine_reset(sf_engine *e, uint64_t playhead) {
@@ -257,6 +264,8 @@ void sf_engine_reset(sf_engine *e, uint64_t playhead) {
     }
     e->master.collect(e->fs);
     e->master.reset();
+    e->monitor.target = e->monitorTarget.load(std::memory_order_relaxed);
+    e->monitor.snap();
     // Prime the lookahead: run the chain over the frames the output lags by,
     // so the first frame out is the playhead's.
     e->inPos = playhead;
@@ -344,8 +353,9 @@ static void processChunk(sf_engine *e, float *outL, float *outR, uint32_t n) {
         l *= d;
         r *= d;
         const double lg = m.limiter.process(l, r);
-        outL[i] = static_cast<float>(l);
-        outR[i] = static_cast<float>(r);
+        const double mon = e->monitor.next();
+        outL[i] = static_cast<float>(l * mon);
+        outR[i] = static_cast<float>(r * mon);
         auto &st = m.stats;
         st.frames += 1;
         st.comp_gr_sum_db += compGr;
@@ -377,6 +387,7 @@ void sf_engine_render(sf_engine *e, float *out_l, float *out_r, uint32_t nframes
         sf::ScopedFlushToZero ftz;
         for (int32_t i = 0; i < e->stemCount; ++i) e->stems[i].collect(e->fs);
         e->master.collect(e->fs);
+        e->monitor.target = e->monitorTarget.load(std::memory_order_relaxed);
         uint32_t done = 0;
         while (done < nframes) {
             const uint32_t n = std::min(kChunk, nframes - done);

@@ -323,6 +323,7 @@ public enum AutoMix {
     static func render(_ project: Project, _ settings: MixSettings, from: Double = 0, seconds: Double? = nil) -> StereoBuffer {
         let m = project.mixer
         settings.apply(to: m, groups: project.file.stems.map(\.group))
+        m.setMonitorGain(0)
         let start = Int(from * m.sampleRate)
         let n = seconds.map { min(Int($0 * m.sampleRate), m.length - start) } ?? m.length
         m.reset(playhead: start)

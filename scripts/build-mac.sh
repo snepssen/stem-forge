@@ -19,6 +19,8 @@ rsync -a --exclude __pycache__ worker/stemforge_worker "$APP/Contents/Resources/
 [ -x worker/.venv/bin/python ] || { echo "run scripts/setup-worker.sh first"; exit 1; }
 ln -s "$PWD/worker/.venv" "$APP/Contents/Resources/worker/.venv"
 cp "$BIN/stemforge" "$APP/Contents/MacOS/stemforge"
+# SwiftPM resources (the loudness profiles), where Bundle.module looks in an app
+cp -R "$BIN/StemForge_StemForgeKit.bundle" "$APP/Contents/Resources/"
 VERSION="$(cat VERSION)"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -50,6 +50,9 @@ public final class Mixer: @unchecked Sendable {
 
     public func reset(playhead: Int = 0) { sf_engine_reset(engine, UInt64(playhead)) }
 
+    /// Monitoring only (loudness-matched A/B); renders that are kept set it to 0.
+    public func setMonitorGain(_ db: Double) { sf_engine_set_monitor_gain(engine, db) }
+
     /// Frames the core's output lags its input internally (the limiter's
     /// lookahead); the core primes them on reset, so hosts never see it.
     public var latency: Int { Int(sf_engine_latency(engine)) }

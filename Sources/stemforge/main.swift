@@ -150,10 +150,13 @@ do {
             if let out = value("--render"), command == "mix" {
                 // A listening copy; the real export (with its report) is Phase 5.
                 plan.settings.apply(to: project.mixer, groups: project.file.stems.map(\.group))
+                project.mixer.setMonitorGain(0)
                 project.mixer.reset()
+                let r0 = Date()
                 let buf = project.mixer.renderOffline(frames: project.mixer.length)
+                let took = Date().timeIntervalSince(r0)
                 try WAV.write24(buf, to: URL(fileURLWithPath: out))
-                print("  rendered \(out)")
+                print(String(format: "  rendered %@ in %.1f s (%.0f× real time)", out, took, Double(buf.frames) / buf.sampleRate / took))
             }
         }
         print(String(format: "took %.0f s", Date().timeIntervalSince(t0)))
