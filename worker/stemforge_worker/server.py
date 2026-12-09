@@ -128,6 +128,14 @@ def m_build_project(p, ctx):
     return {"source": manifest, "cleanup": result}
 
 
+def m_analyze_project(p, ctx):
+    """Phase 2: analysis.json for a built project.
+    params: project_dir, ffmpeg? (the user's own; codec damage is skipped
+    without it), force?"""
+    from . import analysis
+    return analysis.analyze_project(p["project_dir"], p.get("ffmpeg"), ctx.progress, ctx.log, bool(p.get("force")))
+
+
 def m_analyze_wav(p, ctx):
     from . import wavio
     import numpy as np
@@ -143,7 +151,7 @@ def m_analyze_wav(p, ctx):
 
 METHODS = {"hello": m_hello, "list_models": m_list_models, "runtime_info": m_runtime_info, "import_models": m_import_models,
            "download_model": m_download_model, "check_updates": m_check_updates, "devices": m_devices, "build_project": m_build_project,
-           "analyze_wav": m_analyze_wav}
+           "analyze_project": m_analyze_project, "analyze_wav": m_analyze_wav}
 
 
 class Ctx:
