@@ -331,12 +331,14 @@ public enum AutoMix {
         return m.renderOffline(frames: n)
     }
 
-    static func measure(_ worker: WorkerClient, _ buffer: StereoBuffer, ffmpeg: String?, codec: Bool, tmp: URL) throws -> [String: Any] {
+    static func measure(_ worker: WorkerClient, _ buffer: StereoBuffer, ffmpeg: String?, codec: Bool, codecs: [String]? = nil,
+                        tmp: URL) throws -> [String: Any] {
         let url = tmp.appendingPathComponent("excerpt-\(UUID().uuidString).wav")
         try WAV.writeFloat(buffer, to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         var p: [String: Any] = ["path": url.path, "codec": codec]
         if let ffmpeg { p["ffmpeg"] = ffmpeg }
+        if let codecs { p["codecs"] = codecs }
         return try worker.call("measure_audio", p, progress: { _, _ in }, log: { _ in })
     }
 
@@ -381,7 +383,8 @@ public enum AutoMix {
 
         func build(_ scale: Double) -> (MixSettings, [MixDecision]) {
             var (s, d) = rules(analysis: a, groups: groups, trebleScale: scale)
-            masterTone(slope: prep.slope, target: target, album: album != nil, codec: a.translation.codec, trebleScale: scale, into: &s) { c, t in
+            let aac = profile.checkedCodecs.contains("aac_128") ? a.translation.codec : nil
+            masterTone(slope: prep.slope, target: target, album: album != nil, codec: aac, trebleScale: scale, into: &s) { c, t in
                 d.append(MixDecision(id: "master.\(c).\(d.count)", target: "master", control: c, text: t))
             }
             return (s, d)
@@ -466,7 +469,7 @@ public enum AutoMix {
 
         // Treble moves first, checked against the codecs on the excerpt.
         var (settings, decisions) = build(1)
-        if ffmpeg != nil {
+        if ffmpeg != nil, !profile.checkedCodecs.isEmpty {
             var rounds: [MixPlan.CodecCheck.Round] = []
             var provisional = MixSettings.MasterSettings()
             for round in 0..<3 {
@@ -486,8 +489,9 @@ public enum AutoMix {
                 without.master.compressor = with.master.compressor
                 without.master.limiter = with.master.limiter
                 without.master.driveDB = with.master.driveDB
-                let rw = try measure(worker, render(project, with, from: ex.start, seconds: ex.length), ffmpeg: ffmpeg, codec: true, tmp: tmp)
-                let ro = try measure(worker, render(project, without, from: ex.start, seconds: ex.length), ffmpeg: ffmpeg, codec: true, tmp: tmp)
+                let rw = try measure(worker, render(project, with, from: ex.start, seconds: ex.length), ffmpeg: ffmpeg, codec: true, codecs: profile.checkedCodecs, tmp: tmp)
+                let ro = try measure(worker, render(project, without, from: ex.start, seconds: ex.length), ffmpeg: ffmpeg, codec: true,
+                                     codecs: profile.checkedCodecs, tmp: tmp)
                 func codecs(_ r: [String: Any], _ key: String) -> [String: Double?] {
                     var out: [String: Double?] = [:]
                     for c in (r["codec"] as? [[String: Any]]) ?? [] where (c["available"] as? Bool) == true {
@@ -502,16 +506,16 @@ public enum AutoMix {
                 var worse: [String] = []
                 for (id, d) in dw {
                     guard let d, let o = dwo[id] ?? nil else { continue }
-                    if d > o + 0.5 { worse.append("\(id == "aac_128" ? "AAC" : "Opus") codec noise \(f(o)) → \(f(d)) dB") }
+                    if d > o + 0.5 { worse.append("\(codecName(id)) codec noise \(f(o)) → \(f(d)) dB") }
                     if let p = pw[id] ?? nil, let po = pwo[id] ?? nil, p > po + 0.05 {
-                        worse.append("\(id == "aac_128" ? "AAC" : "Opus") pre-echo on \(pct(po)) → \(pct(p)) of hits")
+                        worse.append("\(codecName(id)) pre-echo on \(pct(po)) → \(pct(p)) of hits")
                     }
                 }
                 if worse.isEmpty || round == 2 {
                     if worse.isEmpty {
                         let summary = dw.keys.sorted().compactMap { id -> String? in
                             guard let d = dw[id] ?? nil, let o = dwo[id] ?? nil else { return nil }
-                            return "\(id == "aac_128" ? "AAC 128k" : "Opus 160k") noise \(f(d)) dB (\(f(o)) without them)"
+                            return "\(codecName(id)) noise \(f(d)) dB (\(f(o)) without them)"
                         }.joined(separator: ", ")
                         decisions.append(MixDecision(id: "master.codec.\(decisions.count)", target: "master", control: "codec",
                             text: "Codec check on \(Int(ex.length)) s from \(Self.time(ex.start)): with the treble and attack moves at \(pct(trebleScale)), the encoded mix is no worse (\(summary)) → kept."))
@@ -529,6 +533,9 @@ public enum AutoMix {
                     text: "Codec check: the treble and attack moves made the encoded mix worse (\(worse.joined(separator: "; "))) → backed off to \(pct(trebleScale))."))
             }
             codecCheck = .init(excerptStartS: ex.start, excerptS: ex.length, trebleScale: trebleScale, rounds: rounds)
+        } else if profile.checkedCodecs.isEmpty {
+            decisions.append(MixDecision(id: "master.codec.\(decisions.count)", target: "master", control: "codec",
+                text: "Codec check: none, \(profile.name) is a lossless target. The treble and attack moves stay as the rules set them."))
         } else {
             decisions.append(MixDecision(id: "master.codec.\(decisions.count)", target: "master", control: "codec",
                 text: "Codec check: skipped, no ffmpeg (Components → Tools). The treble moves are kept as the rules set them."))
@@ -545,7 +552,7 @@ public enum AutoMix {
         if let tp = codecCheck?.rounds.last?.truePeakWith, !tp.isEmpty {
             let parts = tp.keys.sorted().compactMap { id -> String? in
                 guard let v = tp[id] ?? nil else { return nil }
-                return "\(id == "aac_128" ? "AAC 128k" : "Opus 160k") \(signed(v, 2)) dBTP"
+                return "\(codecName(id)) \(signed(v, 2)) dBTP"
             }
             let over = tp.values.compactMap { $0 }.max() ?? -99
             var text = "After encoding, the peaks of the \(Int(ex.length)) s excerpt land at \(parts.joined(separator: ", ")) (the encoder adds overshoot above the \(f(profile.truePeakDBTP)) dBTP ceiling)."
@@ -587,6 +594,10 @@ public enum AutoMix {
                                  log: { log("\(p.folder.lastPathComponent): \($0)") }))
         }
         return plans
+    }
+
+    static func codecName(_ id: String) -> String {
+        ["aac_128": "AAC 128k", "opus_160": "Opus 160k", "mp3_320": "MP3 320k"][id] ?? id
     }
 
     static func time(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }

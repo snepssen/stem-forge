@@ -1,0 +1,9 @@
+{
+  "format": "stem-forge-profile",
+  "id": "audiophile",
+  "name": "Audiophile",
+  "integrated_lufs": -18.0,
+  "true_peak_dbtp": -0.5,
+  "codecs": [],
+  "about": "For lossless playback on good systems (FLAC, WAV, hi-res downloads): about −18 LUFS, so the limiter barely touches the song and the drums keep their full dynamics. Nothing is encoded, so there is no codec check and the air above 12 kHz is left alone, and the ceiling can sit at −0.5 dBTP. On phones and in cars it plays quieter than other masters."
+}

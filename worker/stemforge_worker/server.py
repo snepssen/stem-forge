@@ -138,9 +138,10 @@ def m_analyze_project(p, ctx):
 
 def m_measure_audio(p, ctx):
     """Phase 3: loudness, band levels, spectrum and (with codec and the
-    user's ffmpeg) codec damage of one rendered WAV. params: path, ffmpeg?, codec?"""
+    user's ffmpeg) codec damage of one rendered WAV. params: path, ffmpeg?, codec?,
+    codecs? (ids; default AAC 128 and Opus 160)"""
     from . import measure
-    return measure.measure_file(p["path"], p.get("ffmpeg"), bool(p.get("codec")))
+    return measure.measure_file(p["path"], p.get("ffmpeg"), bool(p.get("codec")), p.get("codecs"))
 
 
 def m_analyze_wav(p, ctx):

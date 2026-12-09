@@ -4,5 +4,9 @@
   "name": "Custom",
   "integrated_lufs": -12.0,
   "true_peak_dbtp": -1.0,
-  "about": "Your own target. Change the loudness and the ceiling; Stem Forge keeps the rest of the mix the same."
+  "about": "Your own target. Change the loudness and the ceiling; Stem Forge keeps the rest of the mix the same.",
+  "codecs": [
+    "aac_128",
+    "opus_160"
+  ]
 }

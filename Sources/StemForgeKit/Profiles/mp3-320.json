@@ -1,0 +1,11 @@
+{
+  "format": "stem-forge-profile",
+  "id": "mp3_320",
+  "name": "MP3 320 kbit/s",
+  "integrated_lufs": -12.0,
+  "true_peak_dbtp": -1.0,
+  "codecs": [
+    "mp3_320"
+  ],
+  "about": "For MP3 downloads (Bandcamp, a USB stick, a DJ pool), which most players don't normalise: about −12 LUFS, louder than streaming without the heavy limiting of Car / Loud. Every treble move is checked against a real 320 kbit/s MP3 encode (LAME, through your ffmpeg); its overshoot is small, so −1 dBTP is enough."
+}

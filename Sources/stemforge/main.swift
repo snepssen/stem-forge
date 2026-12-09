@@ -137,7 +137,8 @@ do {
         let plans: [MixPlan]
         if command == "album" {
             plans = try AutoMix.album(projects, worker: w, ffmpeg: ff, profile: profile, progress: bar) { line in
-                FileHandle.standardError.write(Data("\r\u{1B}[K".utf8)); print("  \(line)")
+                // each track's own lines follow below; here only the album's
+                if line.hasPrefix("Album:") { FileHandle.standardError.write(Data("\r\u{1B}[K".utf8)); print(line) }
             }
         } else {
             plans = [try AutoMix.run(projects[0], worker: w, ffmpeg: ff, profile: profile, progress: bar)]

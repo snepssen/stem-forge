@@ -13,7 +13,8 @@ from . import analysis as A
 from . import wavio
 
 
-def measure_file(path, ffmpeg=None, codec=False):
+def measure_file(path, ffmpeg=None, codec=False, codecs=None):
+    """codecs: ids from analysis.CODECS / MORE_CODECS; None = the analysis's two."""
     x, rate = wavio.read(path)
     x = np.asarray(x, dtype=np.float64)
     hop = int(round(rate * A.FRAME_S))
@@ -33,5 +34,7 @@ def measure_file(path, ffmpeg=None, codec=False):
         "spectrum": A.spectrum_points(st["ltas"], st["freqs"], rate),
     }
     if codec and ffmpeg:
-        out["codec"] = A.codec_damage(ffmpeg, x, rate, A.onsets(mono, rate), st)
+        table = {c[0]: c for c in A.CODECS + A.MORE_CODECS}
+        chosen = None if codecs is None else [table[c] for c in codecs if c in table]
+        out["codec"] = A.codec_damage(ffmpeg, x, rate, A.onsets(mono, rate), st, chosen)
     return out

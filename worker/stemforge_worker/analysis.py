@@ -82,6 +82,9 @@ MASK_CHECKS = [("bass", "drums", ["sub", "bass"]), ("bass", "melodic", ["low_mid
                ("vocals", "melodic", [FOCUS[0]])]
 CODECS = [("aac_128", "AAC 128 kbit/s", ["-c:a", "aac", "-b:a", "128k"], "m4a"),
           ("opus_160", "Opus 160 kbit/s", ["-c:a", "libopus", "-b:a", "160k", "-vbr", "on"], "opus")]
+# Further encodes the auto-mix can check against, for a profile that names them
+# (MP3 320 for downloads). The analysis itself measures CODECS only.
+MORE_CODECS = [("mp3_320", "MP3 320 kbit/s", ["-c:a", "libmp3lame", "-b:a", "320k"], "mp3")]
 
 
 # ── small helpers ────────────────────────────────────────────────────────────
@@ -693,7 +696,7 @@ def _stft_band_mag(x, rate, nfft=2048, hop=512):
         yield s, np.abs(np.fft.rfft(xp[(np.arange(s, e) * hop)[:, None] + idx] * win, axis=1))
 
 
-def codec_damage(ffmpeg, mix, rate, onset_list, ref_bands_p):
+def codec_damage(ffmpeg, mix, rate, onset_list, ref_bands_p, codecs=None):
     """Encode the mix with AAC and Opus through the user's ffmpeg, decode it,
     and compare. Lower damage is better everywhere."""
     results = []
@@ -705,7 +708,7 @@ def codec_damage(ffmpeg, mix, rate, onset_list, ref_bands_p):
         sl = [slice(int(np.searchsorted(freqs, lo)), int(np.searchsorted(freqs, min(hi, rate / 2)))) for _, _, lo, hi in BANDS]
         hp = signal.butter(4, 2000, "highpass", fs=rate, output="sos")
         xh = signal.sosfiltfilt(hp, mix.mean(axis=0))
-        for cid, label, enc, ext in CODECS:
+        for cid, label, enc, ext in (CODECS if codecs is None else codecs):
             try:
                 y, size = _roundtrip(ffmpeg, src, rate, enc, ext, tmp)
             except (OSError, subprocess.SubprocessError) as e:

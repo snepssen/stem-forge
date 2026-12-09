@@ -9,17 +9,24 @@ public struct LoudnessProfile: Codable, Sendable, Equatable, Identifiable {
     public var name: String
     public var integratedLUFS: Double
     public var truePeakDBTP: Double
+    /// The encodes the mix is checked against (ids the worker knows:
+    /// aac_128, opus_160, mp3_320). Empty: a lossless target, no check.
+    /// Missing in a file: AAC 128 and Opus 160.
+    public var codecs: [String]?
     public var about: String
 
     enum CodingKeys: String, CodingKey {
-        case format, id, name, integratedLUFS = "integrated_lufs", truePeakDBTP = "true_peak_dbtp", about
+        case format, id, name, integratedLUFS = "integrated_lufs", truePeakDBTP = "true_peak_dbtp", codecs, about
     }
 
-    public init(id: String, name: String, integratedLUFS: Double, truePeakDBTP: Double, about: String) {
-        self.id = id; self.name = name; self.integratedLUFS = integratedLUFS; self.truePeakDBTP = truePeakDBTP; self.about = about
+    public init(id: String, name: String, integratedLUFS: Double, truePeakDBTP: Double, codecs: [String]? = nil, about: String) {
+        self.id = id; self.name = name; self.integratedLUFS = integratedLUFS; self.truePeakDBTP = truePeakDBTP
+        self.codecs = codecs; self.about = about
     }
 
-    public static let order = ["youtube", "streaming", "car", "custom"]
+    public var checkedCodecs: [String] { codecs ?? ["aac_128", "opus_160"] }
+
+    public static let order = ["youtube", "streaming", "car", "mp3_320", "audiophile", "custom"]
 
     /// ~/Library/Application Support/Stem Forge/profiles (macOS),
     /// $XDG_DATA_HOME/stem-forge/profiles (Linux).
