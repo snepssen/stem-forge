@@ -387,7 +387,7 @@ Phase 5's to settle.
   -version`, and reads the licence of that build from its configure flags:
   LGPL by default, GPL with `--enable-gpl` (v3 with `--enable-version3`),
   non-redistributable with `--enable-nonfree`. This Mac's Homebrew build is
-  GPL-3.0-or-later. Phase 2 uses it for codec damage (D16).
+  GPL-3.0-or-later. Phase 2 uses it for codec damage (D16), Phase 3 for the codec check, including MP3 through LAME (D17).
 - **The separation runtime** (Python and the worker's packages) is shown as
   included, with the licence each package's own metadata declares; all are
   permissive (MIT, BSD, Apache-2.0, PSF, Zlib…), so bundling it in Phase 5
@@ -472,3 +472,71 @@ or a check only on click).
   louder hit is not a second kick; short collisions are kept in the masking
   map (a kick against the bass lasts one hit); section edges are snapped back
   from the 2 s smoothing to the real frame.
+
+## D17. The auto-mix (Phase 3)
+
+- **Where things live:** the processors are in the C++ core (one
+  implementation for preview and export, as D2). The rules are Swift in
+  StemForgeKit (`AutoMix.swift`), so the Mac app, the GTK app and the CLI
+  run the same ones. What the rules can't predict is measured: renders go
+  through the core, and the worker measures them with the analysis
+  engine's own code (`measure_audio`).
+- **New processors** (all per-sample, double precision, block-size
+  independent; a test renders the full chain in blocks of 1 to 8192 frames
+  and compares the bits):
+  - mono below a frequency: the side signal through a 4th-order high-pass;
+  - dynamic bands: a bell that dips (`x + (g−1)·bandpass(x)`, cheap and
+    click-free because only a gain moves), or a whole-stem duck. Keyed by
+    the stem itself or by another stem's *source*, so the key never depends
+    on the order stems are processed in;
+  - psychoacoustic bass: the low band, normalised by its envelope, through
+    Chebyshev T2/T3, so it gives clean 2nd and 3rd harmonics at any level.
+    Only the band below the cutoff is shaped, so nothing aliases;
+  - transient shaper: two envelope followers, attack lifted by their
+    difference in dB, capped;
+  - master: EQ, glue compressor, drive, and a true-peak limiter. Peaks
+    between samples are found by 4× interpolation (32-tap-per-phase
+    windowed sinc). The gain is the minimum of what the next 2 ms need,
+    averaged over 2 ms, which provably never exceeds what any peak needs;
+    then a release. Checked against the worker's independent meter: the
+    ceiling holds to 0.01 dB.
+- **Latency:** the limiter delays by ~2 ms. The engine primes that delay on
+  every reset, so the output stays sample-aligned with the stems, the
+  bypassed mix is still bit-identical to their sum (the Phase 1 null test
+  passes unchanged), and A/B never shifts.
+- **Monitor gain:** a gain after the master for listening only (matched
+  A/B now, monitor curves in Phase 4); every render that is kept sets it to
+  0 dB.
+- **Loudness:** BS.1770 / R 128 measurement is also in the core
+  (`sf_measure_loudness`), so the loudness search needs no files; it reads
+  the EBU reference tone exactly and agrees with the worker. The search is
+  a secant on the drive. When a target is out of reach (more drive only
+  adds limiting), it tries a 40 ms release once, then stops at the least
+  drive that gets within 0.1 LU of the plateau and says so, rather than
+  clip.
+- **Profiles are JSON** (`Sources/StemForgeKit/Profiles`, user files in
+  Application Support override by id): target, ceiling, explanation, and
+  the codecs to check against (`aac_128`, `opus_160`, `mp3_320`; empty
+  means lossless). Built in: YouTube and Streaming (−14 LUFS, −1 dBTP), Car
+  / Loud (−9), MP3 320 (−12), Audiophile (−18, −0.5 dBTP, no codec check),
+  Custom (−12). The built-in folder is found by hand, not through
+  Bundle.module, which stops the program when its bundle isn't where the
+  toolchain expects.
+- **Codec check:** a 30 s excerpt from the middle of the longest Full
+  section is rendered with and without the treble and attack moves and
+  encoded with the profile's codecs. If codec noise rises by more than
+  0.5 dB, or pre-echo by more than 5 points, the moves are halved (and then
+  dropped). The post-encode peaks are reported.
+- **Album mode:** each track keeps its own stem rules; the master tilt
+  steers every track to the album's mean spectral slope (150 Hz–6 kHz),
+  and every track gets the same loudness target.
+- **Deterministic:** two runs give byte-identical `mix.json` and renders.
+- **The rules' fixed numbers** (in `AutoMix.rules`, each stated in its log
+  line): bass high-pass 28 Hz, mono below 120 Hz, harmonics `0.5 × low
+  share × (0.5 + 0.5 × sub share)` capped at 0.5 (0.25 on drums), the kick
+  duck when ≥ 5 % of kicks collide (2–5 dB), low-mid and 1–5 kHz dips when
+  a pair collides ≥ 10 % of the time, the transient amount `(15 − crest
+  dB)/8`, the vocal high-pass at 0.7 × the lowest sustained note, the
+  de-esser threshold at the vocal's 90th-percentile 6–12 kHz level + 6 dB,
+  a target slope of −4 dB/octave, the glue at about 1 dB average reduction.
+  First choices from three Suno songs; your listening should tune them.
