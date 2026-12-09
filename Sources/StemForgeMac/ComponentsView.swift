@@ -51,21 +51,21 @@ struct ComponentsView: View {
 
     var body: some View {
         NavigationSplitView {
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(spacing: 8) {
-                        ForEach(ComponentCategory.allCases, id: \.self) { c in
-                            CategoryCard(category: c, subtitle: subtitle(c), updates: model.hasUpdates(c),
-                                         selected: model.componentsSelection == c) {
-                                model.componentsSelection = c
-                            }
-                        }
+            // A plain stack, not a ScrollView: four cards always fit, and a
+            // ScrollView in the sidebar drew its content a toolbar-height
+            // lower than where clicks landed (macOS 26).
+            VStack(spacing: 8) {
+                ForEach(ComponentCategory.allCases, id: \.self) { c in
+                    CategoryCard(category: c, subtitle: subtitle(c), updates: model.hasUpdates(c),
+                                 selected: model.componentsSelection == c) {
+                        model.componentsSelection = c
                     }
-                    .padding(10)
                 }
+                Spacer(minLength: 8)
                 Divider()
-                UpdateStatusView().padding(10)
+                UpdateStatusView()
             }
+            .padding(10)
             .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 280)
         } detail: {
             switch model.componentsSelection ?? .vocals {
