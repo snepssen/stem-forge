@@ -54,8 +54,8 @@ def separate(params, progress, log):
     src = Path(params["input"])
     project = Path(params["project_dir"])
     models_dir = params["models_dir"]
-    vm = registry.model_by_id(params.get("vocals_model") or registry.default_model("vocals")["id"])
-    im = registry.model_by_id(params.get("instruments_model") or registry.default_model("instruments")["id"])
+    vm = registry.model_by_id(params.get("vocals_model") or registry.default_model("vocals", models_dir)["id"], models_dir)
+    im = registry.model_by_id(params.get("instruments_model") or registry.default_model("instruments", models_dir)["id"], models_dir)
     device = separators.pick_device(params.get("device", "auto"))
     overlaps = {"vocals": params.get("vocals_overlap"), "instruments": params.get("instruments_overlap")}
 

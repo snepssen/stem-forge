@@ -1,50 +1,85 @@
+import Charts
 import SwiftUI
 import StemForgeKit
 
 // The component manager. Stem Forge's own code is MIT and ships no models
-// and no ffmpeg: each of those has its own licence, so every one is listed
-// with that licence, how open it is, and how it compares with the
-// alternatives, and the user picks knowingly.
+// and no ffmpeg: each of those has its own licence. The sidebar holds four
+// coloured cards (Vocals, Instrumentals, Tools, Runtime); each opens a page
+// that compares what is available, with its licence and openness, and the
+// actions: Activate, Download, Update, Delete.
+
+extension ComponentCategory {
+    var title: String {
+        switch self {
+        case .vocals: "Vocals"
+        case .instrumentals: "Instrumentals"
+        case .tools: "Tools"
+        case .runtime: "Runtime"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .vocals: "music.mic"
+        case .instrumentals: "guitars"
+        case .tools: "wrench.and.screwdriver"
+        case .runtime: "cpu"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .vocals: .blue
+        case .instrumentals: .orange
+        case .tools: .purple
+        case .runtime: .green
+        }
+    }
+    var blurb: String {
+        switch self {
+        case .vocals: "Step 1 of separation: takes the vocals out of the mix. The rest becomes the instrumental."
+        case .instrumentals: "Step 2 of separation: splits the instrumental into drums, bass and the other instruments."
+        case .tools: "Programs you may already have that Stem Forge can use. Never shipped with it."
+        case .runtime: "What runs the models. Included with Stem Forge."
+        }
+    }
+}
+
+/// The colour used for "an update is waiting".
+let updateGold = Color(red: 0.86, green: 0.65, blue: 0.13)
 
 struct ComponentsView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $model.componentsSelection) {
-                Section("Step 1: Vocals") { modelRows("vocals") }
-                Section("Step 2: Instruments") { modelRows("instruments") }
-                Section("Tools") {
-                    ComponentRow(title: "ffmpeg", badge: ffmpegBadge,
-                                 status: model.ffmpeg == nil ? (model.ffmpegChecked ? "Not found" : "Looking…") : "Found",
-                                 tags: ["Optional"])
-                        .tag(ComponentID.ffmpeg)
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(ComponentCategory.allCases, id: \.self) { c in
+                            CategoryCard(category: c, subtitle: subtitle(c), updates: model.hasUpdates(c),
+                                         selected: model.componentsSelection == c) {
+                                model.componentsSelection = c
+                            }
+                        }
+                    }
+                    .padding(10)
                 }
-                Section("Included") {
-                    ComponentRow(title: "Separation runtime",
-                                 badge: .init(text: "Permissive", licenseClass: "permissive"),
-                                 status: model.runtime.map { "Python \($0.python)" } ?? "", tags: [])
-                        .tag(ComponentID.runtime)
-                }
+                Divider()
+                UpdateStatusView().padding(10)
             }
-            .navigationSplitViewColumnWidth(min: 260, ideal: 300)
-            .safeAreaInset(edge: .bottom) {
-                if let busy = model.modelsBusy {
-                    HStack { ProgressView().controlSize(.small); Text(busy).font(.callout).foregroundStyle(.secondary) }
-                        .padding(8)
-                }
-            }
+            .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 280)
         } detail: {
-            switch model.componentsSelection {
-            case .model(let id):
-                if let m = model.models.first(where: { $0.id == id }) { ModelDetail(m: m) } else { placeholder }
-            case .ffmpeg: FFmpegDetail()
+            switch model.componentsSelection ?? .vocals {
+            case .vocals: ModelsPage(category: .vocals)
+            case .instrumentals: ModelsPage(category: .instrumentals)
+            case .tools: FFmpegDetail()
             case .runtime: RuntimeDetail()
-            case nil: placeholder
             }
         }
         .toolbar {
             ToolbarItemGroup {
+                if let busy = model.modelsBusy {
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text(busy).font(.callout).foregroundStyle(.secondary) }
+                }
                 Menu("Import Models") {
                     Button("From UVR5") { model.importModels(from: []) }
                     Button("From Folder…") {
@@ -60,35 +95,107 @@ struct ComponentsView: View {
             }
         }
         .navigationTitle("Components")
-        .frame(minWidth: 760, minHeight: 480)
+        .frame(minWidth: 820, minHeight: 540)
         .onAppear {
             model.componentsSeen = true
             if model.models.isEmpty { model.refreshModels() }
             if model.runtime == nil { model.refreshRuntime() }
             if !model.ffmpegChecked { model.refreshFFmpeg() }
-            if model.componentsSelection == nil { model.componentsSelection = .model(model.vocalsModel) }
+            if model.componentsSelection == nil { model.componentsSelection = .vocals }
         }
         .alert(item: $model.componentsAlert) { a in AlertItemView.make(a) }
     }
 
-    @ViewBuilder func modelRows(_ pass: String) -> some View {
-        ForEach(model.models.filter { $0.pass == pass }) { m in
-            ComponentRow(title: m.shortName, badge: .init(model: m),
-                         status: model.inUse(m) ? "In use" : m.installed ? "Installed" : "Not installed",
-                         tags: model.tags(m), emphasized: model.inUse(m))
-                .tag(ComponentID.model(m.id))
+    func subtitle(_ c: ComponentCategory) -> String {
+        switch c {
+        case .vocals, .instrumentals:
+            let list = model.models.filter { ComponentCategory.of($0) == c }
+            let active = list.first { model.inUse($0) }
+            let installed = list.filter(\.installed).count
+            return "\(active?.shortName ?? "None chosen")\n\(installed) of \(list.count) installed"
+        case .tools:
+            guard let f = model.ffmpeg else { return model.ffmpegChecked ? "ffmpeg not found" : "Looking…" }
+            return "ffmpeg \(f.version)\n\(f.license.replacingOccurrences(of: "-or-later", with: "+")), optional"
+        case .runtime:
+            guard let r = model.runtime else { return "Asking the worker…" }
+            return "Python \(r.python)\n\(r.allPermissive ? "All permissive" : "Check licences")"
         }
     }
+}
 
-    var ffmpegBadge: LicenseBadge {
-        guard let f = model.ffmpeg else { return .init(text: "LGPL or GPL", licenseClass: "copyleft") }
-        return .init(text: f.license.replacingOccurrences(of: "-or-later", with: "+"),
-                     licenseClass: f.nonfree ? "non-commercial" : "copyleft")
+/// One coloured card in the sidebar.
+struct CategoryCard: View {
+    let category: ComponentCategory
+    let subtitle: String
+    let updates: Bool
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: category.symbol)
+                    .font(.title3)
+                    .foregroundStyle(category.color)
+                    .frame(width: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(category.title).font(.headline)
+                        Spacer()
+                        if updates {
+                            Text("Update").font(.caption2.weight(.semibold)).foregroundStyle(updateGold)
+                        }
+                    }
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(category.color.opacity(selected ? 0.22 : 0.10), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(selected ? category.color : (updates ? updateGold : .clear), lineWidth: selected ? 2 : 1.5))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(category.title): \(subtitle.replacingOccurrences(of: "\n", with: ", "))\(updates ? ", update available" : "")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The last update check, at the foot of the sidebar.
+struct UpdateStatusView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+            if model.updateState != .checking && !model.updateURL.isEmpty {
+                Button("Check Now") { model.checkUpdates(manual: true) }.controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    var placeholder: some View {
-        ContentUnavailableView("Choose a Component", systemImage: "shippingbox",
-                               description: Text("Stem Forge's own code is MIT. It ships no models and no ffmpeg: each has its own licence, shown here, and nothing is downloaded unless you choose to."))
+    var text: String {
+        let waiting = model.models.filter(\.updateAvailable).count
+        let pending = waiting == 0 ? "" : " \(waiting) update\(waiting == 1 ? "" : "s") waiting."
+        return status + pending
+    }
+
+    var status: String {
+        switch model.updateState {
+        case .idle: return "Model updates not checked yet."
+        case .off: return "Checking for model updates at start is off (Settings)."
+        case .noAddress: return "No address for model updates is set yet (Settings)."
+        case .checking: return "Checking for model updates…"
+        case .upToDate(let d): return "Model list up to date (checked \(d.formatted(date: .omitted, time: .shortened)))."
+        case .found(let d, let new, let updated):
+            var parts: [String] = []
+            if !updated.isEmpty { parts.append("\(updated.count) update\(updated.count == 1 ? "" : "s")") }
+            if !new.isEmpty { parts.append("\(new.count) new model\(new.count == 1 ? "" : "s")") }
+            return "\(parts.joined(separator: " and ")) found at \(d.formatted(date: .omitted, time: .shortened))."
+        case .failed(let e): return "Update check failed: \(e)"
+        }
     }
 }
 
@@ -130,119 +237,200 @@ struct LicenseBadge: View {
     }
 }
 
-struct ComponentRow: View {
-    var title: String
-    var badge: LicenseBadge
-    var status: String
-    var tags: [String]
-    var emphasized = false
+/// Vocals or Instrumentals: a chart comparing every model of the step, then
+/// one card per model with its details and actions.
+struct ModelsPage: View {
+    @EnvironmentObject var model: AppModel
+    let category: ComponentCategory
+
+    var list: [ModelInfo] { model.models.filter { ComponentCategory.of($0) == category } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(title).fontWeight(emphasized ? .semibold : .regular)
-                Spacer()
-                Text(status).font(.caption).foregroundStyle(emphasized ? Color.accentColor : .secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 10) {
+                    Image(systemName: category.symbol).font(.title).foregroundStyle(category.color)
+                    VStack(alignment: .leading) {
+                        Text(category.title).font(.title2.weight(.semibold))
+                        Text(category.blurb).foregroundStyle(.secondary)
+                    }
+                }
+                ComparisonChart(models: list, category: category)
+                ForEach(list) { m in ModelCard(m: m) }
+                if !model.benchmarkMachine.isEmpty {
+                    Text("Measured on \(model.benchmarkMachine) with its GPU: \(model.benchmarkMaterial). Quality is the signal-to-distortion ratio (SDR) against Suno's own stems: higher is better, and 0.3 dB or less is not a difference you will hear. Speed is seconds of audio per second of work, without loading the model: higher is faster.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
-            HStack(spacing: 6) {
-                badge
-                ForEach(tags, id: \.self) { Text($0).font(.caption2).foregroundStyle(.secondary) }
-            }
+            .padding(20)
+            .frame(maxWidth: 760, alignment: .leading)
         }
-        .padding(.vertical, 2)
+        .navigationSubtitle(category.title)
     }
 }
 
-struct ModelDetail: View {
+struct ComparisonChart: View {
     @EnvironmentObject var model: AppModel
-    let m: ModelInfo
+    let models: [ModelInfo]
+    let category: ComponentCategory
 
-    var step: String { m.pass == "vocals" ? "Step 1: Vocals" : "Step 2: Instruments" }
-    var peers: [ModelInfo] { model.models.filter { $0.pass == m.pass && $0.id != m.id } }
+    struct Bar: Identifiable {
+        var name: String
+        var value: Double
+        var label: String
+        var active: Bool
+        var id: String { name }
+    }
+
+    var quality: [Bar] {
+        models.map { m in
+            Bar(name: m.shortName, value: m.mainScore ?? 0,
+                label: m.mainScore.map { String(format: "%.1f dB", $0) } ?? "not measured", active: model.inUse(m))
+        }
+    }
+    var speed: [Bar] {
+        models.map { m in
+            Bar(name: m.shortName, value: m.speed ?? 0,
+                label: m.speed.map { String(format: "%.2g×", $0) } ?? "not measured", active: model.inUse(m))
+        }
+    }
 
     var body: some View {
-        Form {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(m.name).font(.title2.weight(.semibold))
-                    Text(m.summary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
-                        LicenseBadge(model: m)
-                        Text(m.openness == "open-source" ? "Open source" : "Open weights")
-                            .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
-                        ForEach(model.tags(m), id: \.self) { Text($0).font(.caption2).foregroundStyle(.secondary) }
-                    }
-                }
-                .padding(.vertical, 4)
-                LabeledContent(step) {
-                    if model.inUse(m) {
-                        Label("In use", systemImage: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
-                    } else if m.installed {
-                        Button("Use This Model") { model.use(m) }
-                    } else {
-                        Button("Download \(m.sizeText)…") { model.confirmDownload(m) }
-                            .disabled(model.modelsBusy != nil)
-                    }
-                }
-                if !m.installed {
-                    Text("Or use Import Models if you already have it from Ultimate Vocal Remover 5\(m.uvrNames.isEmpty ? "" : " (as “\(m.uvrNames.joined(separator: "”, “"))”)").")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
+        GroupBox {
+            HStack(alignment: .top, spacing: 24) {
+                chart(title: category == .vocals ? "Vocal quality" : "Quality (drums, bass, other)",
+                      caption: "dB, higher is better", bars: quality)
+                chart(title: "Speed", caption: "× real time, higher is faster", bars: speed)
             }
-
-            Section {
-                if let speed = m.speed {
-                    LabeledContent("Speed") {
-                        Text(String(format: "%.2g× real time: a 4-minute song in about %@", speed, minutes(240 / speed)))
-                    }
-                    ForEach(m.scoredStems, id: \.self) { stem in
-                        if let v = m.sdr[stem] {
-                            LabeledContent(stem.capitalized) { ScoreBar(db: v) }
-                        }
-                    }
-                    ForEach(peers) { o in
-                        if let c = model.compare(m, with: o) { LabeledContent("Against \(o.shortName)", value: c) }
-                    }
-                } else {
-                    Text(m.installed
-                         ? "Not measured yet. Run scripts/bench-models.py to measure it on the same songs as the others."
-                         : "Not measured: it is not installed. It is the same family as BS-RoFormer and larger, so expect it to be at least as slow.")
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("How It Compares")
-            } footer: {
-                if m.speed != nil {
-                    Text("Measured on \(model.benchmarkMachine) with its GPU: \(model.benchmarkMaterial). Separation is SDR in dB against Suno's own stems; higher is better, and 0.3 dB or less is not a difference you will hear. Speed excludes loading the model.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-
-            Section("Licence") {
-                LabeledContent("Licence", value: m.license)
-                if let meaning = model.licenseClasses[m.licenseClass] {
-                    Text(meaning).fixedSize(horizontal: false, vertical: true)
-                }
-                Text(m.licenseNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-
-            Section("Source") {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Made by")
-                    Text(m.maker).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                LabeledContent("Openness") {
-                    Text(m.openness == "open-source" ? "Open source" : "Open weights")
-                }
-                Text(m.opennessNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                LabeledContent("Download", value: "\(m.sizeText) from \(m.hosts)")
-                Text("Every file is checked against a pinned SHA-256 checksum, whether downloaded or imported.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
+            .padding(6)
         }
-        .formStyle(.grouped)
-        .navigationTitle("Components")
-        .navigationSubtitle(m.shortName)
+    }
+
+    func chart(title: String, caption: String, bars: [Bar]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            Text(caption).font(.caption).foregroundStyle(.secondary)
+            Chart(bars) { b in
+                BarMark(x: .value(title, b.value), y: .value("Model", b.name))
+                    .foregroundStyle(b.active ? category.color : Color.secondary.opacity(0.45))
+                    .annotation(position: .trailing) {
+                        Text(b.label).font(.caption2).foregroundStyle(.secondary)
+                    }
+            }
+            .chartXAxis(.hidden)
+            .chartXScale(domain: 0...((bars.map(\.value).max() ?? 1) * 1.35))
+            .frame(height: CGFloat(bars.count) * 30 + 10)
+            .accessibilityLabel("\(title), \(caption)")
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// One model: what it is, how it scores, its terms, and what you can do.
+struct ModelCard: View {
+    @EnvironmentObject var model: AppModel
+    let m: ModelInfo
+    @State private var expanded = false
+
+    var peers: [ModelInfo] { model.models.filter { $0.pass == m.pass && $0.id != m.id } }
+    var active: Bool { model.inUse(m) }
+
+    var body: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(m.name).font(.headline)
+                    Spacer()
+                    status
+                }
+                HStack(spacing: 6) {
+                    LicenseBadge(model: m)
+                    Text(m.openness == "open-source" ? "Open source" : "Open weights")
+                        .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                    ForEach(model.tags(m).filter { $0 != "Not measured" }, id: \.self) {
+                        Text($0).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                Text(m.summary).fixedSize(horizontal: false, vertical: true)
+                scores
+                DisclosureGroup("Details", isExpanded: $expanded) { details.padding(.top, 4) }
+                actions
+            }
+            .padding(6)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(m.updateAvailable ? updateGold : .clear, lineWidth: 1.5))
+    }
+
+    @ViewBuilder var status: some View {
+        if active {
+            Label("Active", systemImage: "checkmark.circle.fill").foregroundStyle(Color.accentColor).font(.callout)
+        } else if m.installed {
+            Text("Installed").foregroundStyle(.secondary).font(.callout)
+        } else {
+            Text("Not installed").foregroundStyle(.secondary).font(.callout)
+        }
+    }
+
+    @ViewBuilder var scores: some View {
+        if let speed = m.speed {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(m.scoredStems.compactMap { s in m.sdr[s].map { String(format: "%@ %.1f dB", s.capitalized, $0) } }
+                    .joined(separator: " · "))
+                    .monospacedDigit()
+                Text("Quality in dB: higher is better.").font(.caption).foregroundStyle(.secondary)
+                Text(String(format: "Speed %.2g× real time: a 4-minute song in about %@.", speed, minutes(240 / speed)))
+            }
+            .font(.callout)
+        } else {
+            Text(m.installed ? "Not measured yet." : "Not measured: it is not installed.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    var details: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(peers) { o in
+                if let c = model.compare(m, with: o) {
+                    Text("Against \(o.shortName): \(c).").font(.callout)
+                }
+            }
+            Divider()
+            Text("Licence: \(m.license)").font(.callout.weight(.medium))
+            if let meaning = model.licenseClasses[m.licenseClass] { Text(meaning).font(.callout) }
+            Text(m.licenseNote).font(.callout).foregroundStyle(.secondary)
+            Divider()
+            Text("\(m.openness == "open-source" ? "Open source" : "Open weights"). \(m.opennessNote)").font(.callout)
+            Text("Made by: \(m.maker)").font(.callout).foregroundStyle(.secondary)
+            Text("Download: \(m.sizeText) from \(m.hosts), every file checked against a pinned SHA-256 checksum.\(m.uvrNames.isEmpty ? "" : " In Ultimate Vocal Remover 5 as “\(m.uvrNames.joined(separator: "”, “"))”.")")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    var actions: some View {
+        HStack {
+            Spacer()
+            if m.installed {
+                Button("Delete…", role: .destructive) { model.confirmDelete(m) }
+                    .disabled(active)
+                    .help(active ? "Activate another model first" : "Move its files to the Trash")
+            }
+            if m.updateAvailable {
+                Button("Update \(m.updateSizeText)…") { model.confirmDownload(m) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(updateGold)
+                    .disabled(model.modelsBusy != nil)
+            }
+            if !m.installed {
+                Button("Download \(m.sizeText)…") { model.confirmDownload(m) }
+                    .disabled(model.modelsBusy != nil)
+            }
+            Button(active ? "Active" : "Activate") { model.use(m) }
+                .buttonStyle(.borderedProminent)
+                .disabled(active || !m.installed)
+                .help(m.installed ? "Use this model for \(m.pass == "vocals" ? "step 1" : "step 2")" : "Download or import it first")
+        }
     }
 
     func minutes(_ s: Double) -> String {
@@ -250,18 +438,6 @@ struct ModelDetail: View {
     }
 }
 
-/// SDR as a number with a bar, 0–20 dB.
-struct ScoreBar: View {
-    let db: Double
-    var body: some View {
-        HStack {
-            ProgressView(value: min(max(db, 0), 20), total: 20)
-                .frame(width: 120)
-                .accessibilityHidden(true)
-            Text(String(format: "%.1f dB", db)).monospacedDigit().frame(width: 60, alignment: .trailing)
-        }
-    }
-}
 
 struct FFmpegDetail: View {
     @EnvironmentObject var model: AppModel
@@ -299,8 +475,7 @@ struct FFmpegDetail: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Components")
-        .navigationSubtitle("ffmpeg")
+        .navigationSubtitle("Tools")
     }
 }
 
@@ -342,7 +517,6 @@ struct RuntimeDetail: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Components")
-        .navigationSubtitle("Separation Runtime")
+        .navigationSubtitle("Runtime")
     }
 }

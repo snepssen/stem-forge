@@ -8,11 +8,11 @@ Stem Forge's code is MIT. The models are not part of it: they are never bundled,
 
 | | Model | Pass | Licence | Openness | Speed | Separation (SDR) | Default |
 |---|---|---|---|---|---|---|---|
-| ⚠ | BS-RoFormer (viperx, ep 317, SDR 12.97) (`bs-roformer-viperx-1297`) | vocals | None published | open weights | 0.23× real time | instrumental 14.4 dB, vocals 12.3 dB | yes |
+| ⚠ | BS-RoFormer (viperx, ep 317, SDR 12.97) (`bs-roformer-viperx-1297`) | vocals | None published | open weights | 0.23× real time | instrumental 14.4 dB, vocals 12.3 dB |  |
 | ⚠ | Mel-Band RoFormer (Kimberley Jensen, vocals) (`mel-roformer-kim`) | vocals | GPL-3.0 (repository tag) | open weights | not measured | not measured |  |
-| ⚠ | MDX23C 8K FFT InstVoc HQ (UVR) (`mdx23c-instvoc-hq`) | vocals | None published | open weights | 1.12× real time | instrumental 14.6 dB, vocals 12.6 dB |  |
-| ⚠ | HT-Demucs v4, 4 stems (Meta) (`htdemucs`) | instruments | MIT | open source | 6.03× real time | bass 7.8 dB, drums 19.0 dB, other 4.9 dB | yes |
-| ⚠ | HT-Demucs v4, 6 stems (Meta, experimental) (`htdemucs-6s`) | instruments | MIT | open source | 4.55× real time | bass 9.4 dB, drums 19.7 dB, other 6.4 dB |  |
+| ⚠ | MDX23C 8K FFT InstVoc HQ (UVR) (`mdx23c-instvoc-hq`) | vocals | None published | open weights | 1.12× real time | instrumental 14.6 dB, vocals 12.6 dB | yes |
+| ⚠ | HT-Demucs v4, 4 stems (Meta) (`htdemucs`) | instruments | MIT | open source | 6.03× real time | bass 7.8 dB, drums 19.0 dB, other 4.9 dB |  |
+| ⚠ | HT-Demucs v4, 6 stems (Meta, experimental) (`htdemucs-6s`) | instruments | MIT | open source | 4.55× real time | bass 9.4 dB, drums 19.7 dB, other 6.4 dB | yes |
 
 Measured by `scripts/bench-models.py` on Apple M1 (mps): 3 Suno songs (Now or Later, Cattle on the Loose, It Smells Like Christmas), 30 s each from 60 s, stems summed into the mix. Separation is SDR in dB against Suno's own stems, higher is better; speed is seconds of audio per second of processing, higher is faster, after an untimed warm-up. Step 1 models are scored on the full mix, step 2 models on the true instrumental.
 

@@ -21,6 +21,9 @@ struct ModelInfo: Identifiable, Hashable {
     var urls: [String]
     var speed: Double?         // seconds of audio per second, measured
     var sdr: [String: Double]  // dB against Suno's stems, measured
+    var updateAvailable: Bool  // installed, and a newer model list pins newer files
+    var updateBytes: Double
+    var updateURLs: [String]
 
     init(_ d: [String: Any]) {
         id = d["id"] as? String ?? ""
@@ -41,11 +44,16 @@ struct ModelInfo: Identifiable, Hashable {
         let measured = d["measured"] as? [String: Any]
         speed = measured?["speed_x_realtime"] as? Double
         sdr = measured?["sdr_db"] as? [String: Double] ?? [:]
+        updateAvailable = d["update_available"] as? Bool ?? false
+        updateBytes = d["update_bytes"] as? Double ?? 0
+        updateURLs = d["update_urls"] as? [String] ?? []
     }
 
     var shortName: String { name.components(separatedBy: " (").first ?? name }
     var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(downloadBytes), countStyle: .file) }
     var hosts: String { Set(urls.compactMap { URL(string: $0)?.host }).sorted().joined(separator: ", ") }
+    var updateSizeText: String { ByteCountFormatter.string(fromByteCount: Int64(updateBytes), countStyle: .file) }
+    var updateHosts: String { Set(updateURLs.compactMap { URL(string: $0)?.host }).sorted().joined(separator: ", ") }
 
     /// The stems this model's score is about, in display order.
     var scoredStems: [String] { pass == "vocals" ? ["vocals", "instrumental"] : ["drums", "bass", "other"] }
@@ -74,11 +82,20 @@ struct SendableDict: @unchecked Sendable {
     init(_ value: [String: Any]) { self.value = value }
 }
 
-/// The rows of the component manager.
-enum ComponentID: Hashable {
-    case model(String)
-    case ffmpeg
-    case runtime
+/// The cards of the component manager.
+enum ComponentCategory: String, Hashable, CaseIterable {
+    case vocals, instrumentals, tools, runtime
+
+    var pass: String? { self == .vocals ? "vocals" : self == .instrumentals ? "instruments" : nil }
+    static func of(_ m: ModelInfo) -> ComponentCategory { m.pass == "vocals" ? .vocals : .instrumentals }
+}
+
+/// The start-up model update check (D15).
+enum UpdateState: Equatable {
+    case idle, off, noAddress, checking
+    case upToDate(Date)
+    case found(Date, new: [String], updated: [String])
+    case failed(String)
 }
 
 enum Phase: Equatable {
@@ -107,19 +124,22 @@ final class AppModel: ObservableObject {
     @Published var runtime: RuntimeInfo?
     @Published var ffmpeg: FFmpegInfo?
     @Published var ffmpegChecked = false
-    @Published var componentsSelection: ComponentID?
+    @Published var componentsSelection: ComponentCategory? = .vocals
+    @Published var updateState: UpdateState = .idle
     /// Set to ask the main window to open the Components window.
     @Published var wantComponents = false
 
     private func show(_ a: AlertItem) { alert = a }
     private func showInComponents(_ a: AlertItem) { componentsAlert = a }
 
-    @AppStorage("vocalsModel") var vocalsModel = "bs-roformer-viperx-1297"
-    @AppStorage("instrumentsModel") var instrumentsModel = "htdemucs"
+    @AppStorage("vocalsModel") var vocalsModel = SeparationSettings().vocalsModel
+    @AppStorage("instrumentsModel") var instrumentsModel = SeparationSettings().instrumentsModel
     @AppStorage("device") var device = "auto"
     @AppStorage("projectsFolder") var projectsFolder = ""   // empty: next to the source
     @AppStorage("ffmpegPath") var ffmpegPath = ""           // empty: the first copy found
     @AppStorage("componentsSeen") var componentsSeen = false
+    @AppStorage("checkUpdatesAtStart") var checkUpdatesAtStart = true
+    @AppStorage("updateURL") var updateURL = AppPaths.defaultUpdateURL
 
     private var worker: WorkerClient?
     private var live: LiveOutput?
@@ -131,6 +151,7 @@ final class AppModel: ObservableObject {
         var message: String
         var confirm: String?
         var action: (() -> Void)?
+        var destructive = false
     }
 
     // MARK: Worker
@@ -160,9 +181,11 @@ final class AppModel: ObservableObject {
                     // Stem Forge ships without models: the first launch, and
                     // any launch where a chosen model is missing, opens the
                     // component manager so the choice is made knowingly.
-                    componentsSelection = .model(canSeparate ? vocalsModel : (models.first { !$0.installed && ($0.id == vocalsModel || $0.id == instrumentsModel) }?.id ?? vocalsModel))
+                    let missing = models.first { !$0.installed && ($0.id == vocalsModel || $0.id == instrumentsModel) }
+                    componentsSelection = missing.map(ComponentCategory.of) ?? .vocals
                     wantComponents = true
                 }
+                if atLaunch { checkUpdates(manual: false) }
             } catch {
                 show(.init(title: "The worker did not start", message: "\(error)"))
             }
@@ -173,6 +196,34 @@ final class AppModel: ObservableObject {
     var canSeparate: Bool {
         let chosen = models.filter { $0.id == vocalsModel || $0.id == instrumentsModel }
         return chosen.count == 2 && chosen.allSatisfy(\.installed)
+    }
+
+    /// A model in use has an update: the toolbar button gets a gold outline.
+    var updatesForSelected: Bool { models.contains { inUse($0) && $0.updateAvailable } }
+
+    func hasUpdates(_ c: ComponentCategory) -> Bool {
+        models.contains { ComponentCategory.of($0) == c && $0.updateAvailable }
+    }
+
+    /// Fetches the published model list (the one network call besides
+    /// Download; D15). At start only if the user leaves it on.
+    func checkUpdates(manual: Bool) {
+        let url = updateURL.trimmingCharacters(in: .whitespaces)
+        if !manual && !checkUpdatesAtStart { updateState = .off; return }
+        if url.isEmpty { updateState = .noAddress; return }
+        updateState = .checking
+        let dir = AppPaths.models.path
+        Task {
+            do {
+                let r = try await withWorker { w in try SendableDict(w.call("check_updates", ["url": url, "models_dir": dir])) }.value
+                let new = r["new_models"] as? [String] ?? []
+                let updated = r["updated_models"] as? [String] ?? []
+                updateState = new.isEmpty && updated.isEmpty ? .upToDate(Date()) : .found(Date(), new: new, updated: updated)
+                if r["applied"] as? Bool == true { refreshModels() }
+            } catch {
+                updateState = .failed("\(error)")
+            }
+        }
     }
 
     func inUse(_ m: ModelInfo) -> Bool { m.pass == "vocals" ? vocalsModel == m.id : instrumentsModel == m.id }
@@ -275,15 +326,38 @@ final class AppModel: ObservableObject {
     /// The app's only network action. Always confirmed first, with what will
     /// be fetched from where, its size and its licence.
     func confirmDownload(_ m: ModelInfo) {
+        let update = m.updateAvailable
         showInComponents(.init(
-            title: "Download \(m.name)?",
+            title: "\(update ? "Update" : "Download") \(m.name)?",
             message: """
-            This is Stem Forge's only network action. It fetches \(m.sizeText) from \(m.hosts) and checks every file against a pinned SHA-256 checksum.
+            This fetches \(update ? m.updateSizeText : m.sizeText) from \(update ? m.updateHosts : m.hosts) and checks every file against a pinned SHA-256 checksum.\(update ? " The previous version's files are removed once the new ones are verified." : "")
 
             Licence: \(m.license). \(m.licenseNote)
             """,
-            confirm: "Download",
+            confirm: update ? "Update" : "Download",
             action: { [weak self] in self?.download(m) }))
+    }
+
+    /// Moves a model's files to the Trash, after asking. The model in use
+    /// cannot be deleted; activate another first.
+    func confirmDelete(_ m: ModelInfo) {
+        guard !inUse(m) else { return }
+        showInComponents(.init(
+            title: "Delete \(m.name)?",
+            message: "Its files (\(m.sizeText)) go to the Trash. You can download or import it again later.",
+            confirm: "Move to Trash",
+            action: { [weak self] in self?.trash(m) },
+            destructive: true))
+    }
+
+    private func trash(_ m: ModelInfo) {
+        let dir = AppPaths.models.appendingPathComponent(m.id, isDirectory: true)
+        do {
+            try FileManager.default.trashItem(at: dir, resultingItemURL: nil)
+            refreshModels()
+        } catch {
+            showInComponents(.init(title: "Could not delete \(m.name)", message: "\(error)"))
+        }
     }
 
     private func download(_ m: ModelInfo) {
@@ -400,7 +474,7 @@ final class AppModel: ObservableObject {
                 show(.init(title: "Models missing",
                               message: "Separating needs \(missing.map(\.name).joined(separator: " and ")). Import them from UVR5 or download them in the Components window.",
                               confirm: "Show Components", action: { [weak self] in
-                                  self?.componentsSelection = missing.first.map { .model($0.id) }
+                                  self?.componentsSelection = missing.first.map(ComponentCategory.of)
                                   self?.wantComponents = true
                               }))
                 return

@@ -184,11 +184,11 @@ final class UI {
 
     let defaults = UserDefaults.standard
     var vocalsModel: String {
-        get { defaults.string(forKey: "vocalsModel") ?? "bs-roformer-viperx-1297" }
+        get { defaults.string(forKey: "vocalsModel") ?? SeparationSettings().vocalsModel }
         set { defaults.set(newValue, forKey: "vocalsModel") }
     }
     var instrumentsModel: String {
-        get { defaults.string(forKey: "instrumentsModel") ?? "htdemucs" }
+        get { defaults.string(forKey: "instrumentsModel") ?? SeparationSettings().instrumentsModel }
         set { defaults.set(newValue, forKey: "instrumentsModel") }
     }
 }

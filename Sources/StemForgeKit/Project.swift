@@ -7,6 +7,20 @@ public enum AppPaths {
     /// $XDG_DATA_HOME/stem-forge/models on Linux. STEMFORGE_MODELS overrides.
     public static var models: URL {
         if let o = ProcessInfo.processInfo.environment["STEMFORGE_MODELS"] { return URL(fileURLWithPath: o) }
+        return support.appendingPathComponent("models", isDirectory: true)
+    }
+
+    /// The newer model list fetched by the update check, if any (D15). It
+    /// sits beside the model store and goes with it.
+    public static var modelListCache: URL {
+        models.deletingLastPathComponent().appendingPathComponent("model-list.json")
+    }
+
+    /// Where the published model list lives. Empty until Stem Forge has a
+    /// public home; the user can set it in Settings.
+    public static let defaultUpdateURL = ""
+
+    static var support: URL {
         #if os(macOS)
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Stem Forge", isDirectory: true)
@@ -15,7 +29,7 @@ public enum AppPaths {
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share")
         let base = xdg.appendingPathComponent("stem-forge", isDirectory: true)
         #endif
-        return base.appendingPathComponent("models", isDirectory: true)
+        return base
     }
 
     public static var appVersion: String { "0.1.0" }
@@ -24,16 +38,20 @@ public enum AppPaths {
 /// How a project is separated. Everything here goes into the project file, so
 /// a project can be re-rendered with the same settings.
 public struct SeparationSettings: Codable, Sendable, Equatable {
-    public var vocalsModel: String = "bs-roformer-viperx-1297"
-    public var instrumentsModel: String = "htdemucs"
+    // Defaults chosen from scripts/bench-models.py on Suno material: MDX23C
+    // separates vocals as well as BS-RoFormer at ~5× the speed, and the
+    // 6-stem HT-Demucs beats the 4-stem one on every stem.
+    public var vocalsModel: String = "mdx23c-instvoc-hq"
+    public var instrumentsModel: String = "htdemucs-6s"
     public var device: String = "auto"          // auto | cpu | mps
     public var vocalsOverlap: Int = 2           // chunks overlap 1/2: half the work of the configs' 4
     public init() {}
 
-    /// The fast preset: MDX23C for the vocal pass (≈5× faster on an M1).
+    /// The fast preset: the 4-stem HT-Demucs for the instrument pass
+    /// (≈1.3× faster than the 6-stem one, slightly worse separation).
     public static var fast: SeparationSettings {
         var s = SeparationSettings()
-        s.vocalsModel = "mdx23c-instvoc-hq"
+        s.instrumentsModel = "htdemucs"
         return s
     }
 }

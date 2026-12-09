@@ -52,8 +52,19 @@ struct ContentView: View {
                 }
             }
             ToolbarItem {
-                Button("Components", systemImage: "shippingbox") { openWindow(id: "components") }
-                    .help("Separation models and other components, with their licences")
+                Button {
+                    if model.updatesForSelected { model.componentsSelection = model.models.first { model.inUse($0) && $0.updateAvailable }.map(ComponentCategory.of) }
+                    openWindow(id: "components")
+                } label: {
+                    Label("Components", systemImage: "shippingbox")
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .overlay(RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(model.updatesForSelected ? updateGold : .clear, lineWidth: 2))
+                }
+                .help(model.updatesForSelected
+                      ? "An update is available for a model you use"
+                      : "Separation models and other components, with their licences")
+                .accessibilityValue(model.updatesForSelected ? "Update available" : "")
             }
         }
         .navigationTitle(model.project?.folder.deletingPathExtension().lastPathComponent ?? "Stem Forge")
@@ -80,7 +91,8 @@ enum AlertItemView {
     static func make(_ a: AppModel.AlertItem) -> Alert {
         if let confirm = a.confirm, let action = a.action {
             return Alert(title: Text(a.title), message: Text(a.message),
-                         primaryButton: .default(Text(confirm), action: action), secondaryButton: .cancel())
+                         primaryButton: a.destructive ? .destructive(Text(confirm), action: action) : .default(Text(confirm), action: action),
+                         secondaryButton: .cancel())
         }
         return Alert(title: Text(a.title), message: Text(a.message))
     }
@@ -259,6 +271,14 @@ struct SettingsView: View {
                 }
             }
             LabeledContent("Models", value: AppPaths.models.path)
+            Section {
+                Toggle("Check for model updates at start", isOn: $model.checkUpdatesAtStart)
+                TextField("Model list address", text: $model.updateURL, prompt: Text("https://…"))
+                    .disabled(!model.checkUpdatesAtStart)
+            } footer: {
+                Text("At each start, Stem Forge fetches the published model list from this address: one request, nothing sent but the request itself. Models are only downloaded when you choose Download or Update.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .frame(width: 520)

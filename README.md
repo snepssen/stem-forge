@@ -6,8 +6,10 @@ it translates to bad playback: car speakers, phone speakers, laptops,
 Bluetooth boxes and YouTube's re-encode. Every decision comes from analysing
 this track and its own stems. Nothing is matched to another song.
 
-No telemetry, no analytics, no crash reporting, no updater, no network, except
-one explicit, user-initiated model download with checksums.
+No telemetry, no analytics, no crash reporting, no app updater. The network
+is used for two things only: a model download you choose, checked against
+pinned checksums, and a check for a newer model list at start (one request
+to an address you can see in Settings, and you can turn it off; see D15).
 
 **Status: Phase 1 (input, separation, stem cleanup).** See
 [docs/PHASE1.md](docs/PHASE1.md) for results, [docs/PHASE0.md](docs/PHASE0.md)

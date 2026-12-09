@@ -43,8 +43,8 @@ def m_hello(p, ctx):
 def m_list_models(p, ctx):
     from . import registry
     bench = registry.benchmarks()
-    return {"models": [registry.status(p["models_dir"], m, bench["models"]) for m in registry.load_registry()],
-            "license_classes": registry.license_classes(),
+    return {"models": [registry.status(p["models_dir"], m, bench["models"]) for m in registry.load_registry(p["models_dir"])],
+            "license_classes": registry.license_classes(), "revision": registry.current_revision(),
             "benchmark": {k: bench.get(k) for k in ("machine", "material", "note")}}
 
 
@@ -94,6 +94,11 @@ def m_download_model(p, ctx):
     return download.download_model(p["models_dir"], p["model"], ctx.progress)
 
 
+def m_check_updates(p, ctx):
+    from . import download  # network code; loaded only here and in download_model
+    return download.check_updates(p["url"], p["models_dir"])
+
+
 def m_devices(p, ctx):
     import torch
     return {"mps": bool(torch.backends.mps.is_available()), "cuda": bool(torch.cuda.is_available()),
@@ -137,7 +142,7 @@ def m_analyze_wav(p, ctx):
 
 
 METHODS = {"hello": m_hello, "list_models": m_list_models, "runtime_info": m_runtime_info, "import_models": m_import_models,
-           "download_model": m_download_model, "devices": m_devices, "build_project": m_build_project,
+           "download_model": m_download_model, "check_updates": m_check_updates, "devices": m_devices, "build_project": m_build_project,
            "analyze_wav": m_analyze_wav}
 
 

@@ -240,7 +240,9 @@ scripts/                 build-mac.sh, linux-dev/ (container for the Linux spike
   and arguments, so exactly those globals are allow-listed (the vendored
   `HTDemucs` class, `Fraction`, numpy dtypes). YAML configs go through a
   `SafeLoader` that additionally accepts only `!!python/tuple`.
-- **Defaults:** pass 1 BS-RoFormer viperx ep 317, pass 2 HT-Demucs 4-stem.
+- **Defaults:** pass 1 MDX23C InstVoc HQ, pass 2 HT-Demucs 6-stem, since
+  D14's measurements on Suno material (at first: BS-RoFormer and the 4-stem
+  HT-Demucs).
   Mel-RoFormer (Kim) is offered but not default because its upstream
   repository is tagged GPL-3.0. Every model is flagged in some way; see
   MODELS.md.
@@ -330,10 +332,23 @@ Phase 5's to settle.
 
 - **What it is.** Stem Forge's code is MIT and ships no models and no
   ffmpeg. Each of those has its own licence, so a Components window (a
-  native split view, opened from the toolbar or the Window menu) lists every
-  one of them with its licence, how open it is, and how it compares with the
-  alternatives, and the user picks one model per step. It opens by itself on
-  the first launch and on any launch where a chosen model is missing.
+  native split view, opened from the toolbar or the Window menu) shows them
+  with their licences, how open they are, and how they compare, and the user
+  activates one model per step. It opens by itself on the first launch and on
+  any launch where a chosen model is missing.
+- **Layout:** the sidebar holds four coloured cards: Vocals (step 1),
+  Instrumentals (step 2), Tools (ffmpeg), Runtime. A card shows what is in
+  use and flags a waiting update. Vocals and Instrumentals open a page with a
+  comparison chart (Swift Charts, part of macOS: quality in dB and speed,
+  each labelled with which way is better) and one card per model with its
+  scores, licence, openness, details and the actions **Activate**,
+  **Download**, **Update** and **Delete**. Delete moves the files to the
+  Trash after a confirmation whose destructive button is not the default;
+  the model in use can't be deleted.
+- **Defaults changed** on the measurements below to MDX23C (step 1) and
+  HT-Demucs 6-stem (step 2). A 30 s excerpt of "Now or Later" separates in
+  45 s on the M1; the 6-stem model's guitar joins Melodic/Other, its empty
+  piano stem is dropped, and the null test passes (−174.6 dBFS).
 - **Licence classes**, each a coloured badge whose text always says the
   terms: *permissive*, *permissive with a training-data caveat* (HT-Demucs:
   MIT, trained partly on research-only MUSDB18-HQ), *no licence published*
@@ -380,3 +395,38 @@ Phase 5's to settle.
 - **Linux:** the worker side (licence classes, measurements, runtime
   licences) is shared; the GTK window still shows the Phase 1 model list and
   catches up when Linux gets its turn.
+
+## D15. Model updates: a check at start (changes the no-network rule)
+
+The brief allowed one network action, the user's own model download, and no
+auto-update. On 2026-12-09 the user chose to add a model-list check at start
+(asked first, as the brief requires; the alternatives were an offline check
+or a check only on click).
+
+- **What it does:** at each launch, if *Check for model updates at start* is
+  on (Settings, on by default), one HTTPS GET fetches the published model
+  list from the address in Settings. Nothing is sent but the request; the
+  User-Agent is just "StemForge". The address is empty until Stem Forge has a
+  public home (for example the repository's `models.json`), and with no
+  address nothing is fetched. *Check Now* in the Components window does the
+  same on demand. It never downloads a model: that still takes Download or
+  Update, with the URL, size and licence shown first.
+- **What is accepted:** the list must be schema 1 with a higher `revision`
+  than the one in effect, at most 2 MB, and every entry must be something
+  this build can run (known architecture and step), with each file pinned by
+  size and SHA-256, a plain file name and an `https://` URL. Anything else is
+  refused whole. HTTP is allowed only for localhost, for testing.
+- **How an update lands:** the accepted list is kept beside the model store
+  (`model-list.json`). A model whose pinned files changed keeps running on
+  the files it has until the user presses Update, so a check at start never
+  breaks a separation. Update downloads only the files that changed, then
+  removes the previous version's files. New models appear as not installed.
+- **Where it shows:** the toolbar's Components button gets a gold outline
+  when a model in use has an update; the card and the model are outlined in
+  gold too, and the sidebar says how many updates are waiting.
+- **Code:** both network functions live in `download.py`, imported lazily
+  only by the download and check methods; a separation still never loads
+  networking. `worker/tests/test_updates.py` covers the check against a
+  local server: acceptance, old-version-keeps-running, update-takes-over, and
+  refusal of bad lists. Tested in the app with a local server: gold outline,
+  update size (800 bytes: only the changed file), status line.

@@ -1,6 +1,7 @@
 {
   "schema": 1,
-  "note": "Every file is pinned by SHA-256 and size. A file whose hash does not match is refused, whether it was downloaded or imported. Licences are as far as can be established; see MODELS.md. Nothing here is downloaded except by the user's explicit 'Download' action.",
+  "revision": 2,
+  "note": "Every file is pinned by SHA-256 and size. A file whose hash does not match is refused, whether it was downloaded or imported. Licences are as far as can be established; see MODELS.md. Nothing here is downloaded except by the user's explicit 'Download' action. 'revision' goes up with every change; the app's update check only accepts a model list with a higher revision than the one it has.",
   "models": [
     {
       "id": "bs-roformer-viperx-1297",
@@ -9,7 +10,7 @@
       "maker": "Weights trained by viperx. Architecture from ByteDance's BS-RoFormer paper (2023), open implementation by lucidrains.",
       "pass": "vocals",
       "arch": "bs_roformer",
-      "default": true,
+      "default": false,
       "stems": [
         "vocals"
       ],
@@ -81,7 +82,7 @@
       "maker": "Weights trained by the Ultimate Vocal Remover team. Architecture MDX23C by ZFTurbo, from the 2023 Sound Demixing Challenge.",
       "pass": "vocals",
       "arch": "mdx23c",
-      "default": false,
+      "default": true,
       "stems": [
         "vocals",
         "instrumental"
@@ -118,7 +119,7 @@
       "maker": "Meta AI (Alexandre Défossez and Simon Rouard), Hybrid Transformer Demucs (2022).",
       "pass": "instruments",
       "arch": "htdemucs",
-      "default": true,
+      "default": false,
       "stems": [
         "drums",
         "bass",
@@ -150,7 +151,7 @@
       "maker": "Meta AI (Alexandre Défossez and Simon Rouard), Hybrid Transformer Demucs (2022).",
       "pass": "instruments",
       "arch": "htdemucs",
-      "default": false,
+      "default": true,
       "stems": [
         "drums",
         "bass",

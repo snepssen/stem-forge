@@ -25,6 +25,9 @@ public final class WorkerClient: @unchecked Sendable {
         // -E: ignore PYTHON* variables, -s: no user site-packages. The worker
         // sees only its own environment, the same on every machine.
         process.arguments = ["-E", "-s", script.path]
+        var env = ProcessInfo.processInfo.environment
+        env["STEMFORGE_REGISTRY_CACHE"] = AppPaths.modelListCache.path
+        process.environment = env
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.standardError
