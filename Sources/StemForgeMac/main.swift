@@ -1,9 +1,10 @@
 import SwiftUI
 import StemForgeKit
 
-// Stem Forge, Phase 1: bring a song in (a mix to separate, or Suno's stems),
-// get cleaned-up stems plus a residual, see every decision, and listen to the
-// bypassed mix, which nulls against the original. Mixing arrives in Phase 3.
+// Stem Forge: bring a song in (a mix to separate, or Suno's stems), get
+// cleaned-up stems plus a residual (Phase 1), see everything the analysis
+// measured (Phase 2), and auto-mix it for bad playback with every decision
+// explained (Phase 3).
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
@@ -20,6 +21,7 @@ struct ContentView: View {
                 switch model.projectTab {
                 case .stems: ProjectView()
                 case .analysis: AnalysisView()
+                case .mix: MixView()
                 }
             case .failed(let message):
                 ContentUnavailableView {
@@ -50,11 +52,24 @@ struct ContentView: View {
                     Picker("View", selection: $model.projectTab) {
                         Text("Stems").tag(ProjectTab.stems)
                         Text("Analysis").tag(ProjectTab.analysis)
+                        Text("Mix").tag(ProjectTab.mix)
                     }
                     .pickerStyle(.segmented)
-                    .help("The stems and decisions, or everything the analysis measured")
+                    .help("The stems, everything the analysis measured, or the auto-mix and why")
                 }
                 ToolbarItemGroup {
+                    Menu {
+                        Picker("Target", selection: $model.profileID) {
+                            ForEach(model.profiles) { p in Text(p.name).tag(p.id) }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Label("Auto-Mix", systemImage: "wand.and.stars")
+                    } primaryAction: {
+                        model.autoMix()
+                    }
+                    .disabled(!model.canAutoMix)
+                    .help("Mix and master this song for \(model.profile.name), every decision explained (the menu picks the target)")
                     Button(model.playing ? "Stop" : "Play", systemImage: model.playing ? "stop.fill" : "play.fill") {
                         model.togglePlay()
                     }
@@ -313,10 +328,16 @@ struct StemForgeApp: App {
                 Divider()
                 Button("Analyse Again") { model.analyze(force: true) }
                     .disabled(model.project == nil || { if case .running = model.analysisState { return true }; return false }())
+                Divider()
+                Button("Auto-Mix") { model.autoMix() }.keyboardShortcut("m", modifiers: [.command, .shift])
+                    .disabled(!model.canAutoMix)
+                Button("Auto-Mix Album…") { model.autoMixAlbum() }
+                    .disabled({ if case .running = model.mixState { return true }; return false }())
             }
             CommandGroup(before: .toolbar) {
                 Button("Stems") { model.projectTab = .stems }.keyboardShortcut("1")
                 Button("Analysis") { model.projectTab = .analysis }.keyboardShortcut("2")
+                Button("Mix") { model.projectTab = .mix }.keyboardShortcut("3")
                 Divider()
             }
         }

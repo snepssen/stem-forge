@@ -106,7 +106,14 @@ enum AnalysisState: Equatable {
     case failed(String)
 }
 
-enum ProjectTab: String, Hashable { case stems, analysis }
+enum ProjectTab: String, Hashable { case stems, analysis, mix }
+
+enum MixState: Equatable {
+    case none
+    case running(stage: String, fraction: Double)
+    case ready
+    case failed(String)
+}
 
 enum Phase: Equatable {
     case empty
@@ -123,6 +130,10 @@ final class AppModel: ObservableObject {
     @Published var analysis: Analysis?
     @Published var analysisState: AnalysisState = .none
     @Published var projectTab: ProjectTab = .stems
+    @Published var mix: MixPlan?
+    @Published var mixState: MixState = .none
+    @Published var listenProcessed = true         // A/B: the auto-mix, or the stems as they came
+    @Published var profiles: [LoudnessProfile] = LoudnessProfile.all()
     @Published var models: [ModelInfo] = []
     @Published var modelsBusy: String?
     @Published var playing = false
@@ -153,6 +164,9 @@ final class AppModel: ObservableObject {
     @AppStorage("componentsSeen") var componentsSeen = false
     @AppStorage("checkUpdatesAtStart") var checkUpdatesAtStart = true
     @AppStorage("updateURL") var updateURL = AppPaths.defaultUpdateURL
+    @AppStorage("profile") var profileID = "youtube"
+
+    var profile: LoudnessProfile { profiles.first { $0.id == profileID } ?? profiles.first! }
 
     private var worker: WorkerClient?
     private var live: LiveOutput?
@@ -440,6 +454,7 @@ final class AppModel: ObservableObject {
             muted = []
             phase = .ready
             analysis = nil
+            loadMix()
             analyze(force: false)
         } catch {
             show(.init(title: "Not a Stem Forge project", message: "\(error)"))
@@ -499,6 +514,8 @@ final class AppModel: ObservableObject {
         project = nil
         analysis = nil
         analysisState = .none
+        mix = nil
+        mixState = .none
         log = []
         muted = []
         phase = .running(stage: "Starting", fraction: 0)
@@ -570,6 +587,112 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Auto-mix
+
+    /// The project's mix.json, if it has one and it was made from the
+    /// current analysis (a changed analysis makes it stale).
+    func loadMix() {
+        guard let p = project else { return }
+        mix = try? p.loadMix()
+        mixState = mix == nil ? .none : .ready
+        listenProcessed = mix != nil
+        applyListening()
+    }
+
+    var mixIsStale: Bool {
+        guard let m = mix, let a = analysis else { return false }
+        return m.analysisKey != a.key
+    }
+
+    var canAutoMix: Bool {
+        if case .running = mixState { return false }
+        return phase == .ready && analysisState == .ready
+    }
+
+    func autoMix() {
+        guard let p = project, canAutoMix else { return }
+        let wasPlaying = playing
+        stop()
+        let profile = self.profile
+        let preferred = ffmpegPath
+        mixState = .running(stage: "Starting", fraction: 0)
+        Task {
+            do {
+                let plan = try await withWorker { w in
+                    try AutoMix.run(p, worker: w, ffmpeg: FFmpegInfo.find(preferred: preferred)?.path, profile: profile,
+                                    progress: { f, stage in
+                                        Task { @MainActor in if self.project === p { self.mixState = .running(stage: stage, fraction: f) } }
+                                    })
+                }
+                guard project === p else { return }
+                mix = plan
+                mixState = .ready
+                listenProcessed = true
+                projectTab = .mix
+                applyListening()
+                if wasPlaying { play() }
+            } catch {
+                if project === p { mixState = .failed("\(error)") }
+            }
+        }
+    }
+
+    /// Album mode: several projects against one loudness and one tonal balance.
+    func autoMixAlbum() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.message = "Choose the album's Stem Forge projects. They get one loudness target and one tonal balance."
+        panel.prompt = "Auto-Mix Album"
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        let urls = panel.urls
+        let profile = self.profile
+        let preferred = ffmpegPath
+        let current = project?.folder.standardizedFileURL
+        stop()
+        mixState = .running(stage: "Album: starting", fraction: 0)
+        Task {
+            do {
+                let lines = try await withWorker { w -> [String] in
+                    var out: [String] = []
+                    let ff = FFmpegInfo.find(preferred: preferred)?.path
+                    var projects: [Project] = []
+                    for u in urls {
+                        let pr = try Project(folder: u)
+                        try pr.analyze(worker: w, ffmpeg: ff, progress: { _, _ in }, log: { _ in })
+                        projects.append(pr)
+                    }
+                    let plans = try AutoMix.album(projects, worker: w, ffmpeg: ff, profile: profile,
+                                                  progress: { f, stage in Task { @MainActor in self.mixState = .running(stage: stage, fraction: f) } },
+                                                  log: { line in if line.hasPrefix("Album:") { out.append(line) } })
+                    for (pr, plan) in zip(projects, plans) {
+                        out.append("\(pr.folder.deletingPathExtension().lastPathComponent): \(String(format: "%.1f", plan.after.integratedLUFS ?? 0)) LUFS, \(String(format: "%.1f", plan.after.truePeakDBTP ?? 0)) dBTP")
+                    }
+                    return out
+                }
+                mixState = mix == nil ? .none : .ready
+                if let c = current, urls.contains(where: { $0.standardizedFileURL == c }) { loadMix() }
+                log.append(contentsOf: lines)
+                show(.init(title: "Album mixed", message: lines.joined(separator: "\n")))
+            } catch {
+                mixState = .failed("\(error)")
+            }
+        }
+    }
+
+    /// The loudness the A/B levels to: whichever side is louder is turned
+    /// down to the other, so louder never wins by being louder.
+    var matchGainDB: (processed: Double, original: Double) {
+        guard let m = mix, let after = m.after.integratedLUFS, let before = m.before.integratedLUFS else { return (0, 0) }
+        return (min(0, before - after), min(0, after - before))
+    }
+
+    func setListening(processed: Bool) {
+        listenProcessed = processed
+        applyListening()
+    }
+
     private var cancelled = false
 
     func cancel() {
@@ -634,9 +757,20 @@ final class AppModel: ObservableObject {
         applyMutes()
     }
 
-    private func applyMutes() {
+    private func applyMutes() { applyListening() }
+
+    /// Processed (the auto-mix) or Original (every processor bypassed), with
+    /// the mutes, loudness-matched.
+    func applyListening() {
         guard let p = project else { return }
-        p.mixer.setBypassed(muted: Set(p.file.stems.enumerated().filter { muted.contains($0.element.group) }.map(\.offset)))
+        if listenProcessed, var settings = mix?.settings {
+            for g in muted { settings.stems[g, default: .init()].mute = true }
+            settings.apply(to: p.mixer, groups: p.file.stems.map(\.group))
+            p.mixer.setMonitorGain(matchGainDB.processed)
+        } else {
+            p.mixer.setBypassed(muted: Set(p.file.stems.enumerated().filter { muted.contains($0.element.group) }.map(\.offset)))
+            p.mixer.setMonitorGain(mix == nil ? 0 : matchGainDB.original)
+        }
     }
 
     func revealProject() {
