@@ -387,7 +387,7 @@ Phase 5's to settle.
   -version`, and reads the licence of that build from its configure flags:
   LGPL by default, GPL with `--enable-gpl` (v3 with `--enable-version3`),
   non-redistributable with `--enable-nonfree`. This Mac's Homebrew build is
-  GPL-3.0-or-later. It is not used yet (export, Phase 5).
+  GPL-3.0-or-later. Phase 2 uses it for codec damage (D16).
 - **The separation runtime** (Python and the worker's packages) is shown as
   included, with the licence each package's own metadata declares; all are
   permissive (MIT, BSD, Apache-2.0, PSF, Zlib…), so bundling it in Phase 5
@@ -430,3 +430,45 @@ or a check only on click).
   local server: acceptance, old-version-keeps-running, update-takes-over, and
   refusal of bad lists. Tested in the app with a local server: gold outline,
   update size (800 bytes: only the changed file), status line.
+
+## D16. The analysis engine (Phase 2)
+
+- **Where it runs:** in the worker, in numpy and scipy (both BSD, already
+  in the lockfile; no new dependency). The brief puts analysis there, the
+  same code serves the Mac app, Linux and the CLI, and STFTs, YIN and
+  filters are easier to get right in numpy than in the C++ core. The core
+  stays the one place where audio is *processed*.
+- **Own code, not ffmpeg's meters.** media-preflight (MIT, same author)
+  measures through ffmpeg's `ebur128`/`astats` filters. That can't serve here:
+  ffmpeg is optional, the analysis needs every stem per band per 100 ms (the
+  filters give whole-signal loudness), and its numbers would change with the
+  user's ffmpeg build. Its ebur128 parsing is reused the other way round, as
+  an independent reference: a test checks our loudness, loudness range and
+  true peak against ffmpeg's to its 0.1 rounding.
+- **Loudness:** BS.1770-4 K-weighting re-derived from the analogue
+  prototypes for any sample rate (exactly the standard's coefficients at
+  48 kHz), gating per EBU R 128, LRA per EBU Tech 3342, true peak by 4×
+  oversampling. Short-term loudness per frame uses a window *centred* on
+  the frame, so it lines up with the sections; the Phase 4 meters will be
+  trailing, as meters are.
+- **One file per project:** `analysis.json` (2–3 MB for a 4–5 minute song,
+  all numbers rounded) beside `project.json`, which records its key.
+- **Deterministic and cached:** float64 throughout, no randomness, rounded
+  output: byte-identical run to run. The key is a hash of the stems'
+  SHA-256s, the thresholds, the ffmpeg version, and the analysis code
+  itself, so a change to how anything is measured makes old results stale.
+  A project with an up-to-date analysis opens without re-measuring.
+- **Thresholds in one place** (`analysis.py`, `T`), written into every
+  analysis file, so each figure can be explained.
+- **Codec damage** runs the user's ffmpeg as a separate program (D5): native
+  AAC at 128 kbit/s and libopus at 160 kbit/s, `-bitexact`, one thread,
+  decoded back to the project's rate and aligned by cross-correlation.
+  Spectral comparisons use magnitudes, so a sub-sample shift from Opus's
+  48 kHz resampling doesn't read as damage. Pre-echo is measured against
+  each hit's own level, so hits out of silence (where it is worst) count.
+- **What it took to make the numbers honest** (each now a test): activity is
+  smoothed in power, not in dB, because digital silence between drum hits
+  drags a dB average to the floor; a kick's decay bump within 200 ms of a
+  louder hit is not a second kick; short collisions are kept in the masking
+  map (a kick against the bass lasts one hit); section edges are snapped back
+  from the 2 s smoothing to the real frame.

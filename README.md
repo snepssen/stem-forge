@@ -11,8 +11,8 @@ is used for two things only: a model download you choose, checked against
 pinned checksums, and a check for a newer model list at start (one request
 to an address you can see in Settings, and you can turn it off; see D15).
 
-**Status: Phase 1 (input, separation, stem cleanup).** See
-[docs/PHASE1.md](docs/PHASE1.md) for results, [docs/PHASE0.md](docs/PHASE0.md)
+**Status: Phase 2 (the analysis engine).** See
+[docs/PHASE2.md](docs/PHASE2.md) and [docs/PHASE1.md](docs/PHASE1.md) for results, [docs/PHASE0.md](docs/PHASE0.md)
 for the stack spike, [docs/DECISIONS.md](docs/DECISIONS.md) for why things are
 the way they are, and [MODELS.md](MODELS.md) (and the app's Components window) for the separation models and
 their licences.
@@ -26,6 +26,7 @@ swift build -c release --product stemforge
 .build/release/stemforge import-models       # copy pinned models from a UVR5 install
 .build/release/stemforge build song.wav      # mode A: separate, clean up, null test
 .build/release/stemforge build "Song Stems" [--original song.wav]   # mode B: Suno stems
+.build/release/stemforge analyze "Song (Stem Forge)" [--force]      # (re)write analysis.json
 ```
 
 MIT licence. See [LICENSE](LICENSE).
