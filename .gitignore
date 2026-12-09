@@ -4,3 +4,4 @@
 /.spike/
 *.log
 __pycache__/
+/worker/.venv/

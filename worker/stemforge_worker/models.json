@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "note": "Every file is pinned by SHA-256 and size. A file whose hash does not match is refused, whether it was downloaded or imported. Licences are as far as can be established; see MODELS.md. Nothing here is downloaded except by the user's explicit 'Download' action.",
+  "models": [
+    {
+      "id": "bs-roformer-viperx-1297",
+      "name": "BS-RoFormer (viperx, ep 317, SDR 12.97)",
+      "pass": "vocals",
+      "arch": "bs_roformer",
+      "default": true,
+      "stems": ["vocals"],
+      "files": [
+        {"role": "weights", "name": "model_bs_roformer_ep_317_sdr_12.9755.ckpt", "size": 639331213,
+         "sha256": "5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa",
+         "url": "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt"},
+        {"role": "config", "name": "model_bs_roformer_ep_317_sdr_12.9755.yaml", "size": 2273,
+         "sha256": "2bfdd16c656bd9519aba757cc4f8834b7ede675eb1e00ec4772d74ae1c41af7f",
+         "url": "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/model_bs_roformer_ep_317_sdr_12.9755.yaml"}
+      ],
+      "uvr_names": ["BS-Roformer-Viperx-1297"],
+      "license": "unverified",
+      "license_note": "No licence file upstream. Published by viperx and distributed by Ultimate Vocal Remover (MIT code) in TRvlvr/model_repo; redistributors describe it as MIT. Treat as unverified for commercial release."
+    },
+    {
+      "id": "mel-roformer-kim",
+      "name": "Mel-Band RoFormer (Kimberley Jensen, vocals)",
+      "pass": "vocals",
+      "arch": "mel_band_roformer",
+      "default": false,
+      "stems": ["vocals"],
+      "files": [
+        {"role": "weights", "name": "MelBandRoformer.ckpt", "size": 913106900,
+         "sha256": "87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e",
+         "url": "https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt"},
+        {"role": "config", "name": "config_vocals_mel_band_roformer_kim.yaml", "size": 968,
+         "sha256": "32419582fa8c313199ab49be8f5cb2b5e3860769ca045b4788a960d72140cd39",
+         "url": "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/config_vocals_mel_band_roformer_kim.yaml"}
+      ],
+      "uvr_names": ["MB-Roformer-Kim"],
+      "license": "GPL-3.0 (flagged)",
+      "license_note": "The Hugging Face repository is tagged gpl-3.0; some ports say MIT. The weights are not bundled or linked into Stem Forge, but GPL terms may still matter for how you use them. Not the default."
+    },
+    {
+      "id": "mdx23c-instvoc-hq",
+      "name": "MDX23C 8K FFT InstVoc HQ (UVR)",
+      "pass": "vocals",
+      "arch": "mdx23c",
+      "default": false,
+      "stems": ["vocals", "instrumental"],
+      "files": [
+        {"role": "weights", "name": "MDX23C-8KFFT-InstVoc_HQ.ckpt", "size": 448101203,
+         "sha256": "49d51472769e34a2501cd1da782346a3212555c3a5619fc2c53507445528d816",
+         "url": "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/MDX23C-8KFFT-InstVoc_HQ.ckpt"},
+        {"role": "config", "name": "model_2_stem_full_band_8k.yaml", "size": 709,
+         "sha256": "451765e869b78dcb9ca9188a74da31f581b7254ff0e8b532aa76b974148de947",
+         "url": "https://raw.githubusercontent.com/TRvlvr/application_data/main/mdx_model_data/mdx_c_configs/model_2_stem_full_band_8k.yaml"}
+      ],
+      "uvr_names": ["MDX23C-InstVoc HQ"],
+      "license": "unverified",
+      "license_note": "Trained by the UVR team (aufr33 and others) and distributed in TRvlvr/model_repo with no licence file. UVR's code is MIT. Treat as unverified for commercial release."
+    },
+    {
+      "id": "htdemucs",
+      "name": "HT-Demucs v4, 4 stems (Meta)",
+      "pass": "instruments",
+      "arch": "htdemucs",
+      "default": true,
+      "stems": ["drums", "bass", "other", "vocals"],
+      "files": [
+        {"role": "weights", "name": "955717e8-8726e21a.th", "size": 84141911,
+         "sha256": "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4",
+         "url": "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th"}
+      ],
+      "uvr_names": ["htdemucs"],
+      "license": "MIT (training-data caveat)",
+      "license_note": "facebookresearch/demucs is MIT and its README covers the pretrained models. They were trained partly on MUSDB18-HQ, whose own terms are research-only; whether that carries to the weights is disputed upstream (adefossez/HTDemucs discussion #1)."
+    },
+    {
+      "id": "htdemucs-6s",
+      "name": "HT-Demucs v4, 6 stems (Meta, experimental)",
+      "pass": "instruments",
+      "arch": "htdemucs",
+      "default": false,
+      "stems": ["drums", "bass", "other", "vocals", "guitar", "piano"],
+      "files": [
+        {"role": "weights", "name": "5c90dfd2-34c22ccb.th", "size": 54996327,
+         "sha256": "34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd",
+         "url": "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th"}
+      ],
+      "uvr_names": ["htdemucs_6s"],
+      "license": "MIT (training-data caveat)",
+      "license_note": "As htdemucs. Upstream calls the piano stem weak; guitar is usable."
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+# Stem Forge worker — MIT licence.
+#
+# One JSON object per line on stdin/stdout. stdout carries protocol lines
+# only; stderr is for humans. Events a request may emit before its result:
+#   {"id": n, "event": "progress", "fraction": 0..1, "stage": "..."}
+#   {"id": n, "event": "log", "line": "..."}            (the decision log)
+import json
+import math
+import platform
+import sys
+import traceback
+import warnings
+from pathlib import Path
+
+from . import VERSION
+
+_real_stdout = sys.stdout
+
+
+def send(obj):
+    _real_stdout.write(json.dumps(obj, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n")
+    _real_stdout.flush()
+
+
+def _clean(o):
+    """JSON has no NaN/inf; numpy scalars are not JSON."""
+    if isinstance(o, dict):
+        return {k: _clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_clean(v) for v in o]
+    if hasattr(o, "item") and not isinstance(o, (str, bytes)):
+        o = o.item()
+    if isinstance(o, float) and not math.isfinite(o):
+        return None
+    return o
+
+
+def m_hello(p, ctx):
+    return {"worker": "stemforge-worker", "version": VERSION, "python": platform.python_version(),
+            "platform": f"{platform.system()} {platform.machine()}", "methods": sorted(METHODS)}
+
+
+def m_list_models(p, ctx):
+    from . import registry
+    return {"models": [registry.status(p["models_dir"], m) for m in registry.load_registry()]}
+
+
+def m_import_models(p, ctx):
+    from . import registry
+    return registry.import_models(p["models_dir"], p.get("extra_roots", []), ctx.progress)
+
+
+def m_download_model(p, ctx):
+    from . import download  # the only network code; loaded only here
+    return download.download_model(p["models_dir"], p["model"], ctx.progress)
+
+
+def m_devices(p, ctx):
+    import torch
+    return {"mps": bool(torch.backends.mps.is_available()), "cuda": bool(torch.cuda.is_available()),
+            "torch": torch.__version__}
+
+
+def m_build_project(p, ctx):
+    """Mode A (input = a WAV) or B (input = a folder of stems), then cleanup.
+    params: input, project_dir, models_dir, original?, vocals_model?,
+            instruments_model?, device?, vocals_overlap?, instruments_overlap?"""
+    from . import cleanup, pipeline, wavio
+    src = Path(p["input"])
+    stage = lambda name, lo, hi: (lambda f: ctx.progress(lo + (hi - lo) * f, name))
+    if src.is_dir():
+        manifest = pipeline.ingest({**p, "stems_dir": str(src)}, stage("Reading stems", 0, 0.3), ctx.log)
+        original = wavio.read_stereo(p["original"])[0] if p.get("original") else None
+        lo = 0.3
+    else:
+        manifest = pipeline.separate(p, stage("Separating", 0, 0.85), ctx.log)
+        original = wavio.read_stereo(src)[0]
+        lo = 0.85
+    cache = Path(manifest["cache_dir"])
+    raw = {s["name"]: wavio.read(cache / s["file"])[0] for s in manifest["stems"]}
+    if original is not None and original.shape[1] != manifest["frames"]:
+        original = pipeline.fit_length(original, manifest["frames"])
+    result = cleanup.clean(raw, manifest["rate"], original, p["project_dir"], ctx.log, stage("Cleaning up", lo, 1.0))
+    return {"source": manifest, "cleanup": result}
+
+
+def m_analyze_wav(p, ctx):
+    from . import wavio
+    import numpy as np
+    a, rate = wavio.read(p["path"])
+    chans = []
+    for ch in a:
+        peak = float(np.abs(ch).max()) if ch.size else 0.0
+        rms = float(np.sqrt(np.mean(ch.astype(np.float64) ** 2))) if ch.size else 0.0
+        chans.append({"peak_dbfs": 20 * math.log10(peak) if peak > 0 else None,
+                      "rms_dbfs": 20 * math.log10(rms) if rms > 0 else None})
+    return {"sample_rate": rate, "frames": int(a.shape[1]), "channels": chans}
+
+
+METHODS = {"hello": m_hello, "list_models": m_list_models, "import_models": m_import_models,
+           "download_model": m_download_model, "devices": m_devices, "build_project": m_build_project,
+           "analyze_wav": m_analyze_wav}
+
+
+class Ctx:
+    def __init__(self, rid):
+        self.rid = rid
+        self._last = -1.0
+
+    def progress(self, f, stage=None):
+        f = max(0.0, min(1.0, float(f)))
+        if f - self._last >= 0.005 or f >= 1.0:
+            self._last = f
+            msg = {"id": self.rid, "event": "progress", "fraction": round(f, 4)}
+            if stage:
+                msg["stage"] = stage
+            send(msg)
+
+    def log(self, line):
+        print(f"[log] {line}", file=sys.stderr)
+        send({"id": self.rid, "event": "log", "line": line})
+
+
+def main():
+    # Anything a library prints must not corrupt the protocol.
+    sys.stdout = sys.stderr
+    warnings.simplefilter("ignore")
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        rid = None
+        try:
+            msg = json.loads(line)
+            rid = msg.get("id")
+            method = METHODS.get(msg.get("method"))
+            if method is None:
+                raise KeyError(f"unknown method {msg.get('method')!r}")
+            send({"id": rid, "result": _clean(method(msg.get("params") or {}, Ctx(rid)))})
+        except Exception as exc:
+            traceback.print_exc(file=sys.stderr)
+            send({"id": rid, "error": {"message": f"{type(exc).__name__}: {exc}"}})

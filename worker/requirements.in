@@ -1,0 +1,11 @@
+# Stem Forge worker, runtime dependencies. Every one is permissive; see
+# docs/DECISIONS.md D8. Deliberately absent: audio-separator (pulls diffq,
+# CC BY-NC), librosa (soxr, LGPL), soundfile (libsndfile, LGPL), requests.
+torch>=2.6,<3            # BSD-3
+numpy>=2,<3              # BSD-3
+scipy>=1.13,<2           # BSD-3 (resample_poly)
+einops>=0.7,<1           # MIT
+rotary-embedding-torch>=0.6.1,<0.7   # MIT (RoFormer)
+beartype>=0.18.5,<0.19   # MIT (RoFormer)
+pyyaml>=6,<7             # MIT (model configs)
+packaging                # Apache-2.0 / BSD
