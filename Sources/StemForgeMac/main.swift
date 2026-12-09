@@ -1,146 +1,366 @@
 import SwiftUI
 import StemForgeKit
 
-// Stem Forge, Phase 0: the smallest native window that proves the stack —
-// six stems live through the shared core, the null test, and the worker.
-// The real interface arrives in Phase 4.
+// Stem Forge, Phase 1: bring a song in (a mix to separate, or Suno's stems),
+// get cleaned-up stems plus a residual, see every decision, and listen to the
+// bypassed mix, which nulls against the original. Mixing arrives in Phase 3.
 
-@MainActor
-final class SpikeModel: ObservableObject {
-    @Published var stemsFolder: URL?
-    @Published var log: [String] = []
-    @Published var busy = false
-    @Published var playing = false
-    @Published var report: SpikeReport?
+struct ContentView: View {
+    @EnvironmentObject var model: AppModel
 
-    private var mixer: Mixer?
-    private var live: LiveOutput?
-
-    var workFolder: URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("StemForgeSpike", isDirectory: true)
-    }
-
-    func say(_ line: String) { log.append(line) }
-
-    func makeTestStems() {
-        let folder = workFolder.appendingPathComponent("stems")
-        busy = true
-        Task.detached {
-            do {
-                try TestStems.write(to: folder)
-                await MainActor.run { self.stemsFolder = folder; self.say("Six test stems written to \(folder.path)"); self.busy = false }
-            } catch {
-                await MainActor.run { self.say("Could not write test stems: \(error)"); self.busy = false }
+    var body: some View {
+        Group {
+            switch model.phase {
+            case .empty:
+                EmptyStateView()
+            case .running(let stage, let fraction):
+                RunningView(stage: stage, fraction: fraction)
+            case .ready:
+                ProjectView()
+            case .failed(let message):
+                ContentUnavailableView {
+                    Label("Something went wrong", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message).textSelection(.enabled)
+                } actions: {
+                    Button("Start Over") { model.phase = .empty }
+                }
             }
         }
-    }
-
-    func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.prompt = "Use Stems"
-        if panel.runModal() == .OK, let url = panel.url { stemsFolder = url; say("Stems: \(url.path)") }
-    }
-
-    func play() {
-        guard let folder = stemsFolder else { return }
-        do {
-            let m = try TestStems.loadMixer(from: folder)
-            let out = LiveOutput(mixer: m, bufferFrames: 256, muted: false)
-            try out.start()
-            mixer = m; live = out; playing = true
-            say("Playing through \(out.info.device) at a \(out.info.deviceBufferFrames)-frame buffer")
-        } catch {
-            say("Could not play: \(error)")
-        }
-    }
-
-    func stop() {
-        live?.stop()
-        if let m = mixer {
-            let s = m.stats
-            say(String(format: "Stopped. %llu callbacks, max render %.3f ms, %llu over budget", s.calls, Double(s.max_call_ns) / 1e6, s.over_budget))
-        }
-        live = nil; mixer = nil; playing = false
-    }
-
-    func runSpike() {
-        guard let folder = stemsFolder else { return }
-        stop()
-        busy = true
-        report = nil
-        let out = workFolder.appendingPathComponent("out")
-        say("Running the Phase 0 spike (20 s live, speakers muted)…")
-        Task.detached {
-            do {
-                let r = try Spike.run(stems: folder, output: out, muted: true) { line in
-                    Task { @MainActor in self.say(line) }
+        .frame(minWidth: 760, minHeight: 520)
+        .dropDestination(for: URL.self) { urls, _ in model.handleDrop(urls) }
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Menu {
+                    Button("Song to Separate…") { model.openSong() }
+                    Button("Suno Stems Folder…") { model.openStems() }
+                    Divider()
+                    Button("Existing Project…") { model.openProject() }
+                } label: {
+                    Label("Open", systemImage: "plus")
                 }
-                await MainActor.run { self.report = r; self.busy = false; self.say(r.passed ? "PASS" : "FAIL") }
-            } catch {
-                await MainActor.run { self.say("Spike failed: \(error)"); self.busy = false }
+                .disabled(isRunning)
+            }
+            if model.phase == .ready {
+                ToolbarItemGroup {
+                    Button(model.playing ? "Stop" : "Play", systemImage: model.playing ? "stop.fill" : "play.fill") {
+                        model.togglePlay()
+                    }
+                    .keyboardShortcut(.space, modifiers: [])
+                    Button("Show in Finder", systemImage: "folder") { model.revealProject() }
+                }
+            }
+            ToolbarItem {
+                Button("Models", systemImage: "cpu") { model.showModels = true }
+            }
+        }
+        .navigationTitle(model.project?.folder.deletingPathExtension().lastPathComponent ?? "Stem Forge")
+        .navigationSubtitle(subtitle)
+        .sheet(isPresented: $model.showModels) { ModelsView() }
+        .sheet(item: Binding(get: { model.pendingStems.map(PendingStems.init) }, set: { model.pendingStems = $0?.url })) { p in
+            StemsSheet(folder: p.url)
+        }
+        .alert(item: $model.alert) { a in AlertItemView.make(a) }
+        .onAppear { model.refreshModels(); model.openFromArguments(); model.buildFromArguments() }
+    }
+
+    var isRunning: Bool { if case .running = model.phase { return true }; return false }
+
+    var subtitle: String {
+        guard let f = model.project?.file else { return "" }
+        return f.mode == "separate" ? "Separated from the mix" : "From Suno stems"
+    }
+}
+
+enum AlertItemView {
+    static func make(_ a: AppModel.AlertItem) -> Alert {
+        if let confirm = a.confirm, let action = a.action {
+            return Alert(title: Text(a.title), message: Text(a.message),
+                         primaryButton: .default(Text(confirm), action: action), secondaryButton: .cancel())
+        }
+        return Alert(title: Text(a.title), message: Text(a.message))
+    }
+}
+
+struct PendingStems: Identifiable { let url: URL; var id: String { url.path } }
+
+struct EmptyStateView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        ContentUnavailableView {
+            Label("Bring In a Song", systemImage: "waveform")
+        } description: {
+            Text("Drop a stereo WAV to separate it, or a folder of Suno stems. Your files are only read; everything Stem Forge makes goes into a project folder beside them.")
+        } actions: {
+            HStack {
+                Button("Separate a Song…") { model.openSong() }
+                    .buttonStyle(.borderedProminent)
+                Button("Use Suno Stems…") { model.openStems() }
+            }
+            Button("Open Project…") { model.openProject() }
+                .buttonStyle(.link)
+        }
+    }
+}
+
+struct RunningView: View {
+    @EnvironmentObject var model: AppModel
+    let stage: String
+    let fraction: Double
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: fraction)
+                HStack {
+                    Text("\(stage)… \(Int(fraction * 100)) %").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Cancel") { model.cancel() }
+                }
+            }
+            DecisionLog(lines: model.log)
+        }
+        .padding()
+    }
+}
+
+struct DecisionLog: View {
+    let lines: [String]
+    var body: some View {
+        GroupBox("Decisions") {
+            ScrollViewReader { proxy in
+                List(Array(lines.enumerated()), id: \.offset) { i, line in
+                    Text(line).font(.callout).textSelection(.enabled).id(i)
+                }
+                .listStyle(.plain)
+                .onChange(of: lines.count) { _, n in if n > 0 { proxy.scrollTo(n - 1, anchor: .bottom) } }
             }
         }
     }
 }
 
-struct ContentView: View {
-    @StateObject private var model = SpikeModel()
+struct ProjectView: View {
+    @EnvironmentObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Form {
-                LabeledContent("Stems") {
-                    Text(model.stemsFolder?.path ?? "None chosen").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        if let project = model.project {
+            VStack(alignment: .leading, spacing: 12) {
+                Table(project.file.stems) {
+                    TableColumn("") { s in
+                        Toggle("", isOn: Binding(get: { !model.muted.contains(s.group) }, set: { _ in model.toggleMute(s) }))
+                            .labelsHidden()
+                            .help(model.muted.contains(s.group) ? "Unmute \(s.label)" : "Mute \(s.label)")
+                    }
+                    .width(24)
+                    TableColumn("Stem", value: \.label)
+                    TableColumn("Level") { s in
+                        Text(s.energyDBFS.map { String(format: "%.1f dBFS", $0) } ?? "—").monospacedDigit()
+                    }
+                    .width(90)
+                    TableColumn("Made from") { s in
+                        Text(s.members.isEmpty ? (s.group == "residual" ? "What no stem holds" : "—") : s.members.joined(separator: ", "))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                if let r = model.report {
-                    LabeledContent("Live vs offline", value: r.liveVsOffline.identicalBits ? "Bit-identical" : String(format: "%.1f dBFS", r.liveVsOffline.residualPeakDBFS))
-                    LabeledContent("Live buffer", value: "\(r.live.deviceBufferFrames) frames, \(r.liveTiming.callsOverBudget) over budget, \(r.live.deviceOverloads ?? 0) overloads")
-                    LabeledContent("Worker", value: r.worker?.hello ?? (r.workerError ?? "—"))
-                    LabeledContent("Result", value: r.passed ? "Pass" : "Fail")
+                .frame(minHeight: 200)
+
+                HStack {
+                    Slider(value: Binding(get: { model.playhead }, set: { model.seek(to: $0) }))
+                        .controlSize(.small)
+                    Text(time(model.playhead * Double(project.file.frames) / project.file.sampleRate))
+                        .monospacedDigit().foregroundStyle(.secondary)
+                }
+
+                if let n = project.file.nullTest {
+                    Label {
+                        Text(n.passed
+                             ? "Bypassed mix nulls against the original (\(n.identicalBits ? "bit-identical" : String(format: "%.1f dBFS", n.residualPeakDBFS)))."
+                             : String(format: "Bypassed mix does not null: residual peak %.1f dBFS.", n.residualPeakDBFS))
+                    } icon: {
+                        Image(systemName: n.passed ? "checkmark.seal.fill" : "xmark.octagon.fill")
+                            .foregroundStyle(n.passed ? .green : .red)
+                    }
+                    .font(.callout)
+                }
+
+                DecisionLog(lines: model.log)
+            }
+            .padding()
+        }
+    }
+
+    func time(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
+}
+
+/// Mode B: Suno's stems, with the full mix as an optional extra.
+struct StemsSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) var dismiss
+    let folder: URL
+    @State private var original: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Use Suno Stems").font(.headline)
+            Form {
+                LabeledContent("Stems", value: folder.lastPathComponent)
+                LabeledContent("Original mix") {
+                    HStack {
+                        Text(original?.lastPathComponent ?? "None").foregroundStyle(.secondary)
+                        Button(original == nil ? "Choose…" : "Change…") { original = model.chooseOriginal() ?? original }
+                        if original != nil { Button("Remove") { original = nil } }
+                    }
                 }
             }
             .formStyle(.grouped)
-            .frame(maxHeight: model.report == nil ? 90 : 230)
+            Text("Without an original, the stems together are the song and the residual is silent. Suno renders its stems apart from its master, so with the master as original the residual holds the difference between the two, often a large part of the sound.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Build Project") {
+                    let input = Pipeline.Input(source: folder, original: original)
+                    dismiss()
+                    model.start(input)
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+    }
+}
 
-            ScrollViewReader { proxy in
-                List(Array(model.log.enumerated()), id: \.offset) { i, line in
-                    Text(line).font(.system(.callout, design: .monospaced)).textSelection(.enabled).id(i)
+struct ModelsView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Separation Models").font(.headline)
+            List {
+                ForEach(["vocals", "instruments"], id: \.self) { pass in
+                    Section(pass == "vocals" ? "Pass 1: vocals and instrumental" : "Pass 2: instruments") {
+                        ForEach(model.models.filter { $0.pass == pass }) { m in
+                            ModelRow(m: m)
+                        }
+                    }
                 }
-                .onChange(of: model.log.count) { _, n in proxy.scrollTo(n - 1, anchor: .bottom) }
+            }
+            .frame(minHeight: 340)
+            if let busy = model.modelsBusy {
+                HStack { ProgressView().controlSize(.small); Text(busy).foregroundStyle(.secondary) }
+            }
+            HStack {
+                Button("Import from UVR5") { model.importModels(from: []) }
+                Button("Import from Folder…") {
+                    let panel = NSOpenPanel()
+                    panel.canChooseDirectories = true
+                    panel.canChooseFiles = false
+                    panel.prompt = "Import"
+                    if panel.runModal() == .OK, let url = panel.url { model.importModels(from: [url]) }
+                }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .disabled(model.modelsBusy != nil)
+        }
+        .padding(20)
+        .frame(width: 640)
+        .onAppear { model.refreshModels() }
+        .alert(item: $model.modelsAlert) { a in AlertItemView.make(a) }
+    }
+}
+
+struct ModelRow: View {
+    @EnvironmentObject var model: AppModel
+    let m: ModelInfo
+
+    var selected: Bool { m.pass == "vocals" ? model.vocalsModel == m.id : model.instrumentsModel == m.id }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                .foregroundStyle(m.installed ? Color.accentColor : .secondary)
+                .onTapGesture { select() }
+                .help(m.installed ? "Use this model" : "Install it first")
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(m.name)
+                    if m.isDefault { Text("Default").font(.caption).foregroundStyle(.secondary) }
+                }
+                HStack(spacing: 4) {
+                    if m.licenseFlagged { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow) }
+                    Text("Licence: \(m.license)").font(.caption).foregroundStyle(.secondary)
+                }
+                .help(m.licenseNote)
+            }
+            Spacer()
+            if m.installed {
+                Label("Installed", systemImage: "checkmark.circle.fill").labelStyle(.titleAndIcon)
+                    .foregroundStyle(.secondary).font(.callout)
+            } else {
+                Button("Download \(m.sizeText)…") { model.confirmDownload(m) }
+                    .disabled(model.modelsBusy != nil)
             }
         }
-        .padding()
-        .frame(minWidth: 640, minHeight: 460)
-        .toolbar {
-            ToolbarItemGroup {
-                Button("Test Stems", systemImage: "waveform.badge.plus") { model.makeTestStems() }
-                    .disabled(model.busy || model.playing)
-                Button("Choose Folder…", systemImage: "folder") { model.chooseFolder() }
-                    .disabled(model.busy || model.playing)
+        .padding(.vertical, 2)
+    }
+
+    func select() {
+        guard m.installed else { return }
+        if m.pass == "vocals" { model.vocalsModel = m.id } else { model.instrumentsModel = m.id }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        Form {
+            Picker("Process on", selection: $model.device) {
+                Text("Automatic").tag("auto")
+                Text("GPU (Metal)").tag("mps")
+                Text("CPU").tag("cpu")
             }
-            ToolbarItemGroup {
-                if model.playing {
-                    Button("Stop", systemImage: "stop.fill") { model.stop() }
-                } else {
-                    Button("Play", systemImage: "play.fill") { model.play() }
-                        .disabled(model.stemsFolder == nil || model.busy)
+            LabeledContent("Projects") {
+                HStack {
+                    Text(model.projectsFolder.isEmpty ? "Next to the source" : model.projectsFolder)
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Button("Choose…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        panel.canCreateDirectories = true
+                        panel.prompt = "Use Folder"
+                        if panel.runModal() == .OK, let url = panel.url { model.projectsFolder = url.path }
+                    }
+                    if !model.projectsFolder.isEmpty { Button("Reset") { model.projectsFolder = "" } }
                 }
-                Button("Run Spike", systemImage: "checkmark.seal") { model.runSpike() }
-                    .disabled(model.stemsFolder == nil || model.busy)
             }
+            LabeledContent("Models", value: AppPaths.models.path)
         }
-        .navigationTitle("Stem Forge")
-        .navigationSubtitle("Phase 0 spike")
+        .formStyle(.grouped)
+        .frame(width: 520)
     }
 }
 
 @main
 struct StemForgeApp: App {
+    @StateObject private var model = AppModel()
     init() { NSApplication.shared.setActivationPolicy(.regular) }
     var body: some Scene {
-        WindowGroup { ContentView() }
-            .windowToolbarStyle(.unified)
+        WindowGroup {
+            ContentView().environmentObject(model)
+        }
+        .windowToolbarStyle(.unified)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Separate a Song…") { model.openSong() }.keyboardShortcut("o")
+                Button("Use Suno Stems…") { model.openStems() }.keyboardShortcut("o", modifiers: [.command, .shift])
+                Button("Open Project…") { model.openProject() }
+            }
+        }
+        Settings {
+            SettingsView().environmentObject(model)
+        }
     }
 }

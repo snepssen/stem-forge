@@ -6,12 +6,19 @@ cd "$(dirname "$0")/.."
 CONF="${1:-release}"
 swift build -c "$CONF" --product StemForgeMac
 swift build -c "$CONF" --product sf-spike
+swift build -c "$CONF" --product stemforge
 BIN="$(swift build -c "$CONF" --show-bin-path)"
 APP="build/Stem Forge.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/worker"
 cp "$BIN/StemForgeMac" "$APP/Contents/MacOS/Stem Forge"
-cp worker/stemforge_worker.py "$APP/Contents/Resources/worker/"
+cp worker/main.py "$APP/Contents/Resources/worker/"
+rsync -a --exclude __pycache__ worker/stemforge_worker "$APP/Contents/Resources/worker/"
+# Phase 1 dev build: the worker runs in this checkout's pinned environment.
+# Shipping a self-contained Python runtime is a packaging decision for later.
+[ -x worker/.venv/bin/python ] || { echo "run scripts/setup-worker.sh first"; exit 1; }
+ln -s "$PWD/worker/.venv" "$APP/Contents/Resources/worker/.venv"
+cp "$BIN/stemforge" "$APP/Contents/MacOS/stemforge"
 VERSION="$(cat VERSION)"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
