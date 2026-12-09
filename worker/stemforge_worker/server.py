@@ -136,6 +136,13 @@ def m_analyze_project(p, ctx):
     return analysis.analyze_project(p["project_dir"], p.get("ffmpeg"), ctx.progress, ctx.log, bool(p.get("force")))
 
 
+def m_measure_audio(p, ctx):
+    """Phase 3: loudness, band levels, spectrum and (with codec and the
+    user's ffmpeg) codec damage of one rendered WAV. params: path, ffmpeg?, codec?"""
+    from . import measure
+    return measure.measure_file(p["path"], p.get("ffmpeg"), bool(p.get("codec")))
+
+
 def m_analyze_wav(p, ctx):
     from . import wavio
     import numpy as np
@@ -151,7 +158,8 @@ def m_analyze_wav(p, ctx):
 
 METHODS = {"hello": m_hello, "list_models": m_list_models, "runtime_info": m_runtime_info, "import_models": m_import_models,
            "download_model": m_download_model, "check_updates": m_check_updates, "devices": m_devices, "build_project": m_build_project,
-           "analyze_project": m_analyze_project, "analyze_wav": m_analyze_wav}
+           "analyze_project": m_analyze_project, "analyze_wav": m_analyze_wav,
+           "measure_audio": m_measure_audio}
 
 
 class Ctx:

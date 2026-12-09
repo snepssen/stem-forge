@@ -258,3 +258,19 @@ class Project(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Measure(unittest.TestCase):
+    def test_measure_file(self):
+        import tempfile, os
+        from stemforge_worker import measure, wavio
+        x = 10 ** (-23 / 20) * np.sin(2 * np.pi * 1000 * np.arange(R * 10) / R)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "a.wav")
+            wavio.write_float(path, stereo(x).astype(np.float32), R)
+            r = measure.measure_file(path, FFMPEG, codec=bool(FFMPEG))
+        self.assertAlmostEqual(r["lufs_integrated"], -23.0, delta=0.05)
+        self.assertEqual(max(r["bands_db"], key=lambda k: r["bands_db"][k] if k != "vocal_focus" else -999), "mid")
+        self.assertTrue(r["spectrum"]["hz"])
+        if FFMPEG:
+            self.assertTrue(any(c["available"] for c in r["codec"]))
