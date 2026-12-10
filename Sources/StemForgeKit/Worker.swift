@@ -112,10 +112,12 @@ public final class WorkerClient: @unchecked Sendable {
             }
         }
         guard let found = script else { throw Failure(message: "worker/main.py not found; set STEMFORGE_WORKER") }
-        // The worker's own pinned environment first (worker/.venv, built by
-        // scripts/setup-worker.sh), then a system Python as a last resort.
+        // The worker's own pinned environment first (worker/.venv in a
+        // checkout, or the installer's one beside the models), then a system
+        // Python as a last resort.
         let venv = found.deletingLastPathComponent().appendingPathComponent(".venv/bin/python").path
-        let pythons = [env["STEMFORGE_PYTHON"], venv, "/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
+        let installed = AppPaths.workerEnv.appendingPathComponent("bin/python").path
+        let pythons = [env["STEMFORGE_PYTHON"], venv, installed, "/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
             .compactMap { $0 }
         guard let py = pythons.first(where: { fm.isExecutableFile(atPath: $0) }) else {
             throw Failure(message: "no python3 found; set STEMFORGE_PYTHON")

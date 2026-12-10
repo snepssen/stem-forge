@@ -21,6 +21,12 @@ public enum AppPaths {
     /// it in Settings or turn the check off.
     public static let defaultUpdateURL = "https://snepssen.github.io/stem-forge/model-list.json"
 
+    /// The worker's Python environment for an installed copy, built by the
+    /// installer from the hashed lockfile (scripts/setup-worker.sh --into).
+    /// It sits beside the models rather than inside the app, so updating
+    /// the app keeps it, and the app bundle stays as it was signed.
+    public static var workerEnv: URL { support.appendingPathComponent("worker-env", isDirectory: true) }
+
     static var support: URL {
         #if os(macOS)
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
