@@ -540,3 +540,85 @@ or a check only on click).
   de-esser threshold at the vocal's 90th-percentile 6–12 kHz level + 6 dB,
   a target slope of −4 dB/octave, the glue at about 1 dB average reduction.
   First choices from three Suno songs; your listening should tune them.
+
+## D18. The preview and the tuning desk (Phase 4)
+
+- **One engine, two paths.** The core gets a listening section that runs
+  only in `sf_engine_render` (live playback). `sf_engine_render_export`
+  stops before it, and every file Stem Forge writes is made through the
+  export path. The listening section therefore can't reach a file, and the
+  export can't depend on what you are listening to. It holds:
+  - three sources, crossfaded over 15 ms, each at its own matched gain:
+    **Processed**; **Original**, the raw stem sum at the same position,
+    following mute and solo; and **Alt**, a buffer the host hands in (the
+    codec round-trip);
+  - the playback simulation: a mono fold, up to 8 EQ bands and a level.
+- **Preview against export:** the live path's processed signal is
+  captured before the listening section and compared with the export
+  render. It is bit-identical, not just within the brief's −90 dBFS. A
+  unit test checks this on synthetic stems in odd block sizes, and
+  `stemforge preview-null` checks it on a real project with a simulation
+  and a matched gain on. All three songs passed.
+- **Live meters in the core**, published to the UI every 100 ms through a
+  seqlock (no locks, no allocation on the audio thread):
+  - momentary and short-term LUFS (BS.1770 K-weighting, shared with the
+    offline meter);
+  - integrated, computed off the audio thread from 400 ms blocks with the
+    −70 / −10 gates;
+  - true peak (4× oversampled) and its maximum;
+  - correlation over 400 ms;
+  - glue and limiter reduction;
+  - every stem's peak after its fader.
+
+  A test checks the live values against the offline measurement.
+- **Spectrum tap:** the core keeps the last 16384 samples before and after
+  the selected stem's processing (for the master: the raw sum, and the
+  master's output). The app takes a Hann-windowed FFT at 15 frames a
+  second, only while the Mix tab shows. The EQ graph draws the processed
+  spectrum filled, the original as a dashed ghost, and the EQ's exact RBJ
+  response on top.
+- **Re-measuring while you tune:** each change is applied to the engine at
+  once. 0.6 s after the last change, the mix is saved to `mix.json` and
+  measured in the background:
+  - **FastRender** splits the song into chunks and renders them in
+    parallel on clones of the mixer, each with 3 s of preroll so the
+    compressors and envelopes have settled. That is an approximation (a
+    very long release could differ at a chunk boundary), so the figures
+    shown while you tune are previews. Export (Phase 5) renders in one
+    pass.
+  - **Hold the loudness at the target** (on by default) re-fits the drive
+    after each change with the same secant-and-plateau search as the
+    auto-mix (`LoudnessFit`). Off, the drive is yours.
+- **A/B is always matched**, as in Phase 3. The louder side is turned down
+  to the quieter one's integrated loudness, so a version can't win by
+  being louder; the caption says by how much. The codec version is matched
+  like Processed.
+- **Codec preview:** the processed master is rendered (FastRender), handed
+  to the worker, and encoded and decoded by **your** ffmpeg (AAC 128k, Opus
+  160k, MP3 320k). The worker trims the decoder's delay, so it lines up
+  sample for sample, and the result plays as the Alt source. After an edit
+  it is marked out of date; Encode Again makes a new one. There's no
+  network and no new dependency.
+- **Playback simulations are approximations**, made from published
+  measurements and common sense, not from measured devices. Each is a
+  short EQ: Car Cabin, Phone Speaker (mono, band-limited to about
+  500 Hz–9 kHz), Laptop, Bluetooth Box (mono), Earbuds. They are only
+  heard, never exported; the preview-null runs with Phone Speaker on to
+  prove it.
+- **Presets are JSON**, like profiles:
+  - built in (`Sources/StemForgeKit/Presets/{stem,master}`): Car, Small
+    Speaker, YouTube, Hi-Fi, Club;
+  - your own in Application Support, which you can save from the desk.
+  - A stem preset has a variant per stem kind (bass, drums, vocals, other)
+    and keeps the fader and pan.
+  - A master preset carries a loudness profile id and keeps the glue's
+    fitted threshold.
+  - A new **Club** profile (−8 LUFS, −0.5 dBTP, checked against MP3 320)
+    backs the Club preset.
+- **Mute and solo are for listening only** and are not saved. Every other
+  change is undoable (coalesced per control within 1 s), and the decision
+  log marks the lines whose control you changed. Auto-Mix Again asks first
+  when you have tuned by hand. Back to the Auto-Mix restores one stem or
+  the whole mix.
+- **Mix by Hand** starts from a neutral mix (no auto-mix decisions) with
+  the chosen target.

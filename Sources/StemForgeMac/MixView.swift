@@ -266,12 +266,10 @@ struct MixerList: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         List(selection: $model.deskSelection) {
-            Section("Stems") {
+            Section("Mixer") {
                 ForEach(model.project?.file.stems ?? [], id: \.group) { s in
                     StripRow(group: s.group, label: s.label).tag(Optional(s.group))
                 }
-            }
-            Section {
                 MasterRow().tag(Optional("master"))
             }
         }
@@ -324,13 +322,21 @@ struct MasterRow: View {
         let r = model.meterReading
         HStack(spacing: 8) {
             Image(systemName: "slider.vertical.3").frame(width: 8)
+                .accessibilityHidden(true)
             Text("Master").bold().frame(width: 104, alignment: .leading)
             Text("Drive \(dB(model.mix?.settings.master.driveDB, signed: true))").font(.caption).foregroundStyle(.secondary)
             Spacer()
             Text("\(dB(r.shortTerm, unit: "LUFS")) short-term").font(.caption).monospacedDigit()
             Text("limiter −\(String(format: "%.1f", r.limiterGR)) dB").font(.caption).monospacedDigit().foregroundStyle(.secondary)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
+        .overlay(alignment: .top) { Divider().offset(y: -3) }
+        .contentShape(Rectangle())
+        .onTapGesture { model.deskSelection = "master" }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.deskSelection = "master" }
+        .help("The master: loudness target, meters, EQ, glue and limiter")
     }
 }
 
