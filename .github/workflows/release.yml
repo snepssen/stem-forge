@@ -1,0 +1,90 @@
+# Tag a version (v0.1.0), get a draft release.
+#
+# Each platform builds on itself and runs the test suite first: the Mac app
+# on macOS (Apple Silicon), the Linux tarball in Docker on Linux, x86-64 and
+# arm64. There is no Windows build: install.ps1 installs the Linux build into
+# WSL instead (docs/DECISIONS.md D21).
+#
+# The worker's Python environment is not in any of these. The installers
+# build it on the user's machine from the hashed lockfile the build carries.
+#
+# Nothing here updates anything. It produces files, attaches them to a draft
+# release, and stops. Run it by hand (Actions tab) to build without releasing.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write        # only to create the release
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift --version
+      - name: Tests
+        run: swift test
+      - name: Build the app
+        run: scripts/build-mac.sh release --dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          retention-days: 1
+          path: build/Stem-Forge-macOS.zip
+          if-no-files-found: error
+
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64,  runner: ubuntu-latest }      # run on a Steam Deck
+          - { arch: aarch64, runner: ubuntu-24.04-arm }   # run in an Ubuntu container
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tests and the tarball
+        run: scripts/linux/package.sh ${{ matrix.arch }} --test
+      # install.sh looks for linux-x86_64.tar.gz or linux-aarch64.tar.gz.
+      - name: Archive name
+        run: ls build/stem-forge-*-linux-${{ matrix.arch }}.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}
+          retention-days: 1
+          path: build/stem-forge-*-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: artifacts, merge-multiple: true }
+      # The installers check what they download against these.
+      - name: Checksums
+        run: |
+          cd artifacts
+          sha256sum * | tee ../SHA256SUMS
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            artifacts/*
+            SHA256SUMS
+          draft: true          # look at it before anybody else does
+          body: |
+            Install with one line: see https://snepssen.github.io/stem-forge/#get
+
+            - **macOS:** Apple Silicon, macOS 14 or later. Signed ad-hoc, not notarised.
+            - **Linux:** x86-64 (tested on a Steam Deck) and arm64. Needs GTK 4 and
+              libadwaita, or GNOME's Flatpak runtime (the installer offers it).
+            - **Windows:** through WSL 2, by install.ps1. **Untested.** If it breaks,
+              tell me: @snepssen on Telegram, snepssen@proton.me, or an issue here.
+
+            Separation models are not included; the app downloads the ones you
+            choose. The installer builds the worker's Python environment
+            (PyTorch) once, from the pinned, hashed lockfile.
