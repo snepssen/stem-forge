@@ -1,0 +1,9 @@
+  <p>Two passes. A vocal model takes the vocals out of the mix, and the instrumental is what is left: the mix minus the vocals, in float64, so nothing is lost between them. HT-Demucs then splits the instrumental into drums, bass and the melodic parts, and whatever it still calls vocals (doubles, harmonies, bleed) becomes Backing Vocals.</p>
+  <p>What no stem holds is kept as a <b>residual</b> stem rather than thrown away, so the stems always add back up to the song. That is the null test: with every processor bypassed, the stems are summed and subtracted from the original, and the build fails if anything louder than −90 dBFS is left.</p>
+  <div class="readout three">
+    <div class="cell"><div class="n">−174.6<small>dBFS</small></div><div class="l">left after the <b>null test</b>, default models, on the Mac’s GPU and the Steam Deck’s CPU</div></div>
+    <div class="cell"><div class="n">1.1<small>×</small></div><div class="l"><b>real time</b> for the default vocal model (MDX23C) on an M1’s GPU; a 4-minute song in about 4 minutes</div></div>
+    <div class="cell"><div class="n">0.18<small>×</small></div><div class="l">real time for the same model on the <b>Steam Deck’s CPU</b>; about 20 minutes for a full song</div></div>
+  </div>
+  <p style="margin-top:26px">Suno will also hand you its own stems. Stem Forge takes those as they are, assigns each to a group by name, drops the ones that are silent, and checks they sum to the master you give it. On four songs they summed bit-identically.</p>
+  <p>The models are a setting, not a hard-wired choice. The defaults were picked by measuring the candidates on Suno material: MDX23C separates vocals as well as BS-RoFormer at about five times the speed, and the 6-stem HT-Demucs beat the 4-stem one on every stem. Separation is cached per machine and settings, so running it again takes seconds.</p>

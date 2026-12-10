@@ -1,0 +1,8 @@
+  <p>One Swift core and two native windows. The Mac app is SwiftUI; on Linux the same core drives GTK 4 and libadwaita called directly from Swift, the way Voice Forge’s Linux window is built, rather than a web view. The DSP is a small C library with miniaudio for live audio. Separation and analysis run in a Python worker as a separate process, with PyTorch on the Mac’s GPU or on the CPU.</p>
+  <ul class="plain">
+    <li><b>No network, except when you know.</b> A model download you start, checked against a pinned SHA-256, and one request at start for a newer model list, which Settings turns off. No telemetry, no analytics, no updater.</li>
+    <li><b>Your originals are never modified.</b> A project is a folder beside them.</li>
+    <li><b>Permissive all the way down.</b> Stem Forge is MIT, and so is everything it compiles in or bundles. GTK, libadwaita and glibc come from your system, never bundled. ffmpeg is only ever your own copy, run as a separate program; the app shows you its licence.</li>
+    <li><b>Linux PyTorch is the CPU build.</b> NVIDIA’s CUDA runtime is not under a permissive licence, so it is not used.</li>
+  </ul>
+  <p style="margin-top:26px">The project was built in phases, each with a report: <a href="https://github.com/snepssen/stem-forge/blob/main/docs/PHASE1.md">separation</a>, <a href="https://github.com/snepssen/stem-forge/blob/main/docs/PHASE2.md">analysis</a>, <a href="https://github.com/snepssen/stem-forge/blob/main/docs/PHASE3.md">the auto-mix</a>, <a href="https://github.com/snepssen/stem-forge/blob/main/docs/PHASE4.md">the desk</a>, <a href="https://github.com/snepssen/stem-forge/blob/main/docs/PHASE5.md">export</a> and <a href="https://github.com/snepssen/stem-forge/blob/main/docs/LINUX.md">Linux</a>.</p>

@@ -1,0 +1,32 @@
+  <p class="lede">There are no downloads yet. It builds from source on a Mac or in Docker for Linux, and each build is a folder you can move anywhere.</p>
+
+  <div class="install">
+    <div class="cmd">
+      <div class="cmdhead"><span class="os">macOS · Apple Silicon</span><button class="copy" type="button">Copy</button></div>
+      <pre><code>git clone https://github.com/snepssen/stem-forge.git && cd stem-forge && scripts/setup-worker.sh && scripts/build-mac.sh</code></pre>
+    </div>
+    <div class="cmd">
+      <div class="cmdhead"><span class="os">Linux · x86-64, built in Docker</span><button class="copy" type="button">Copy</button></div>
+      <pre><code>git clone https://github.com/snepssen/stem-forge.git && cd stem-forge && scripts/linux/package.sh x86_64</code></pre>
+    </div>
+  </div>
+  <div class="note"><code>setup-worker.sh</code> builds the separation worker’s Python environment from a hashed lockfile; it needs uv, or Python 3.12. That is the one step that downloads packages (PyTorch’s CPU build on Linux). The Linux tarball’s <code>./stem-forge</code> uses your system’s GTK 4 and libadwaita, or GNOME’s Flatpak runtime where libadwaita is missing, as on SteamOS. <a href="https://github.com/snepssen/stem-forge/blob/main/docs/LINUX.md">Linux notes →</a></div>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Platform</th><th>Window</th><th>Status</th><th>What was checked</th></tr></thead>
+      <tbody>
+        <tr><td>macOS, Apple Silicon (M1)</td><td>SwiftUI</td><td><span class="pill ok">Verified</span></td>
+            <td>Every phase on real Suno songs: separation on the GPU, analysis, auto-mix, the desk, export and re-render</td></tr>
+        <tr><td>SteamOS 3.11, Steam Deck</td><td>GTK 4 in GNOME’s runtime</td><td><span class="pill ok">Verified</span></td>
+            <td>Window, live audio, codec preview, CPU separation (null test passes), re-render to the same bytes</td></tr>
+        <tr><td>Ubuntu 24.04, arm64</td><td>GTK 4, system</td><td><span class="pill ok">Verified</span></td>
+            <td>In a container: the whole window driven by hand, export, the test suite</td></tr>
+        <tr><td>Desktop Linux with libadwaita (Mint, Fedora…)</td><td>GTK 4, system</td><td><span class="pill todo">Untested</span></td>
+            <td>The launcher’s system path is the one Ubuntu uses, but no desktop has run it yet</td></tr>
+        <tr><td>Windows</td><td>—</td><td><span class="pill todo">None</span></td>
+            <td>No Windows build exists</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="margin-top:26px">Separation models are not included. The Components window lists each one with who made it, its measured quality and speed, and its licence, and downloads only the ones you choose, checked against a pinned SHA-256.</p>

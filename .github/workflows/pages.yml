@@ -1,11 +1,20 @@
-# Publishes the site (site/) to GitHub Pages, with the model list the app's
-# update check reads (D15), taken from the worker's own models.json so the
-# published list is always the one in the code.
+# Publishes the page (docs/index.html, built by docs/build.py from
+# docs/page.py) to GitHub Pages, with the model list the app's update check
+# reads (D15), taken from the worker's own models.json so the published list
+# is always the one in the code.
+#
+# The shared parts of the page come from github.com/snepssen/site-core: the
+# "workshop pages" workflow pulls them daily and commits. A commit made with
+# the workflow's own token starts no other workflow, so this one also runs
+# when that one finishes.
 name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "worker/stemforge_worker/models.json", "docs/img/**", ".github/workflows/pages.yml"]
+    paths: ["docs/**", "worker/stemforge_worker/models.json", ".github/workflows/pages.yml"]
+  workflow_run:
+    workflows: ["workshop pages"]
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,17 +25,23 @@ concurrency:
   cancel-in-progress: true
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Check the page is built from its catalogue
+        run: python3 docs/build.py --check
       - name: Assemble the site
         run: |
-          mkdir -p _site/img
-          cp site/index.html _site/
-          cp docs/img/desk-vocals.jpg _site/img/desk.jpg
+          mkdir -p _site
+          cp docs/index.html docs/style.css docs/site.js docs/fonts.css docs/preview.png \
+             docs/ecosystem.css docs/ecosystem.js _site/
+          cp -R docs/fonts docs/img _site/
           python3 -c "import json,sys; d=json.load(open('worker/stemforge_worker/models.json')); assert d['schema']==1; print('model list revision', d['revision'])"
           cp worker/stemforge_worker/models.json _site/model-list.json
           touch _site/.nojekyll

@@ -1,0 +1,336 @@
+{
+  "brand": {
+    "label": "snepssen / workshop",
+    "url": "https://snepssen.github.io/tools-core/"
+  },
+  "grid": {
+    "kicker": "The wider workshop",
+    "heading": "Ten projects, five foundations, one local-first practice.",
+    "intro": "Move between guided-meditation authoring, measured speech, live interpreting, a voice companion, lyric video, remixing songs for small speakers, delivery validation, keeping a Downloads folder empty, and the small field tools that support all of them, on one voice, one speech engine and one hearing layer they share.",
+    "foundations": {
+      "kicker": "Foundations",
+      "intro": "The parts the projects are built from. They have no page of their own: each is a repository, and the projects are where you see them at work."
+    }
+  },
+  "contact": {
+    "eyebrow": "Get in touch",
+    "heading": "If something looks wrong, say so",
+    "note": "There is no analytics here and no crash reporter, so a failure has no way of reaching me on its own.",
+    "issue_label": "Open an issue",
+    "channels": [
+      {
+        "label": "Telegram",
+        "detail": "@snepssen",
+        "href": "https://t.me/snepssen"
+      },
+      {
+        "label": "Email",
+        "detail": "snepssen@proton.me",
+        "href": "mailto:snepssen@proton.me"
+      }
+    ]
+  },
+  "projects": [
+    {
+      "slug": "gateway-forge",
+      "name": "Gateway Forge",
+      "url": "https://snepssen.github.io/gateway-forge/",
+      "index": "JOURNEYS",
+      "support": {
+        "macOS": "runs"
+      },
+      "glyph": "F10 ── F27",
+      "blurb": "Assemble guided sessions and keep published maps beside what was actually found.",
+      "repo": "https://github.com/snepssen/gateway-forge",
+      "accent": "--eco-gateway",
+      "swift": {
+        "package": ".",
+        "uses": [
+          "voice-core"
+        ],
+        "checks": "swift run -q gfcheck && diff -rq .build/checkouts/voice-core/Sources/VoiceCore/Resources/espeak-ng-data Sources/GatewayTTS/Resources/espeak-ng-data",
+        "core": "GatewayCore",
+        "check": "gfcheck"
+      }
+    },
+    {
+      "slug": "voice-forge",
+      "name": "Voice Forge",
+      "url": "https://snepssen.github.io/voice-forge/",
+      "index": "SPEECH",
+      "support": {
+        "macOS": "runs",
+        "Linux": "runs",
+        "Windows": "untested"
+      },
+      "glyph": "⌁ / həˈləʊ /",
+      "blurb": "A transparent Piper workbench for timing, pronunciation, and honest audio export.",
+      "repo": "https://github.com/snepssen/voice-forge",
+      "accent": "--eco-voice",
+      "swift": {
+        "package": "macos",
+        "uses": [
+          "voice-core"
+        ],
+        "checks": "swift run -q vfcheck && ../scripts/check-shared-assets.sh",
+        "core": "VoiceForgeCore",
+        "check": "vfcheck"
+      }
+    },
+    {
+      "slug": "protoke",
+      "name": "Protoke",
+      "url": "https://snepssen.github.io/protoke/",
+      "index": "VIDEO",
+      "support": {
+        "macOS": "runs",
+        "Linux": "tested",
+        "Windows": "tested"
+      },
+      "glyph": "◤ w ◥",
+      "blurb": "Karaoke and narration video with a vector visor face that mouths every word.",
+      "repo": "https://github.com/snepssen/protoke",
+      "accent": "--eco-protoke",
+      "built_on": [
+        "workshop-core"
+      ]
+    },
+    {
+      "slug": "media-preflight",
+      "name": "Media Preflight",
+      "url": "https://snepssen.github.io/media-preflight/",
+      "index": "DELIVERY",
+      "support": {
+        "macOS": "runs",
+        "Linux": "tested",
+        "Windows": "tested"
+      },
+      "glyph": "✓ ≤ -3 dB",
+      "blurb": "Check a finished file against where it is going, and correct it without touching the original.",
+      "repo": "https://github.com/snepssen/media-preflight",
+      "accent": "--eco-preflight",
+      "built_on": [
+        "workshop-core"
+      ]
+    },
+    {
+      "slug": "stem-forge",
+      "name": "Stem Forge",
+      "url": "https://snepssen.github.io/stem-forge/",
+      "index": "MIXING",
+      "support": {
+        "macOS": "runs",
+        "Linux": "runs"
+      },
+      "glyph": "mix → 5 stems",
+      "blurb": "Split a finished Suno song into stems, and mix and master it again for the speakers people actually use.",
+      "repo": "https://github.com/snepssen/stem-forge",
+      "accent": "--eco-stem"
+    },
+    {
+      "slug": "siphon",
+      "name": "siphon",
+      "url": "https://snepssen.github.io/siphon/",
+      "index": "INTAKE",
+      "support": {
+        "macOS": "runs",
+        "Linux": "tested",
+        "Windows": "untested"
+      },
+      "glyph": "webm ⟶ mp3",
+      "blurb": "Fetch from a link or convert what you already have, without re-encoding what it does not have to.",
+      "repo": "https://github.com/snepssen/siphon",
+      "accent": "--eco-siphon",
+      "built_on": [
+        "workshop-core"
+      ]
+    },
+    {
+      "slug": "auto-sort",
+      "name": "auto-sort",
+      "url": "https://snepssen.github.io/auto-sort/",
+      "index": "FILING",
+      "support": {
+        "macOS": "runs",
+        "Linux": "runs",
+        "Windows": "tested"
+      },
+      "glyph": "↓ Downloads → ∅",
+      "blurb": "Empty the Downloads funnel into structure the folder taught it, and undo any of it.",
+      "repo": "https://github.com/snepssen/auto-sort",
+      "accent": "--eco-autosort"
+    },
+    {
+      "slug": "interpreter-forge",
+      "name": "Interpreter",
+      "url": "https://snepssen.github.io/interpreter-forge/",
+      "index": "INTERPRETING",
+      "support": {
+        "macOS": "runs",
+        "iPhone": "runs",
+        "iPad": "runs",
+        "Android": "untested"
+      },
+      "glyph": "halb elf → 10:30",
+      "blurb": "Hear the table in English a few seconds behind, cut at the end of each thought, on your own phone.",
+      "repo": "https://github.com/snepssen/interpreter-forge",
+      "accent": "--eco-interpreter",
+      "swift": {
+        "package": "apple",
+        "uses": [
+          "voice-core",
+          "speech-core"
+        ],
+        "checks": "swift run -q tccheck && swift test",
+        "core": "InterpreterCore",
+        "check": "tccheck"
+      },
+      "relationships": [
+        {
+          "slug": "speech-core",
+          "text": "Takes ObjCExceptions, SileroVAD, SampleBuffer, ModelStore and PromptCache from {name}, at 0.5.0."
+        }
+      ],
+      "built_on": [
+        "voice-polyglot"
+      ]
+    },
+    {
+      "slug": "companion-forge",
+      "name": "companion-forge",
+      "url": "https://snepssen.github.io/companion-forge/",
+      "index": "COMPANION",
+      "support": {
+        "macOS": "runs",
+        "iPhone": "runs",
+        "iPad": "runs"
+      },
+      "glyph": "mic → visor",
+      "blurb": "A local voice companion for Mac, iPhone and iPad, with a protogen LED-visor face.",
+      "repo": "https://github.com/snepssen/companion-forge",
+      "accent": "--eco-companion",
+      "swift": {
+        "package": ".",
+        "uses": [
+          "voice-core",
+          "speech-core"
+        ],
+        "checks": "swift run -q cccheck",
+        "core": "CompanionCore",
+        "check": "cccheck"
+      },
+      "relationships": [
+        {
+          "slug": "voice-core",
+          "text": "Speaks every language, English included, with the polyglot snepssen Piper voice through {name}."
+        },
+        {
+          "slug": "voice-polyglot",
+          "text": "Uses {name}'s snepssen voice, the one the build bundles."
+        },
+        {
+          "slug": "speech-core",
+          "text": "Takes ObjCExceptions, SileroVAD, SampleBuffer, ModelStore and PromptCache from {name}, at 0.5.0."
+        },
+        {
+          "slug": "interpreter-forge",
+          "text": "Reuses {name}'s Voice, copied with small changes."
+        },
+        {
+          "slug": "protoke",
+          "text": "Ports {name}'s protogen visor to Swift, drawn as an LED panel."
+        }
+      ],
+      "built_on": [
+        "voice-polyglot"
+      ]
+    },
+    {
+      "slug": "tools-core",
+      "name": "tools-core",
+      "url": "https://snepssen.github.io/tools-core/",
+      "index": "FIELD TOOLS",
+      "platforms": "Python · shell",
+      "glyph": "[ measure → keep ]",
+      "blurb": "Small utilities for audio inspection, corpus work, authoring, and repeatable checks.",
+      "go": "Open the toolbox →",
+      "repo": "https://github.com/snepssen/tools-core",
+      "accent": "--eco-tools"
+    },
+    {
+      "slug": "voice-polyglot",
+      "name": "voice-polyglot",
+      "url": "https://github.com/snepssen/voice-polyglot",
+      "index": "VOICE",
+      "platforms": "Piper · eight languages",
+      "glyph": "fél tizenegy",
+      "blurb": "Teaching one small voice to speak eight languages, and releasing it for every app that speaks.",
+      "go": "Open the repository →",
+      "repo": "https://github.com/snepssen/voice-polyglot",
+      "accent": "--eco-polyglot",
+      "kind": "foundation"
+    },
+    {
+      "slug": "voice-core",
+      "name": "voice-core",
+      "url": "https://github.com/snepssen/voice-core",
+      "index": "ENGINE",
+      "stack": "Swift",
+      "support": {
+        "macOS": "runs",
+        "iOS": "runs",
+        "Linux": "tested"
+      },
+      "glyph": "text → /ipa/ → ids",
+      "blurb": "The speech engine the apps share: espeak-ng, the phonemizer and Piper inference, from one source.",
+      "go": "Open the repository →",
+      "repo": "https://github.com/snepssen/voice-core",
+      "accent": "--eco-voicecore",
+      "kind": "foundation"
+    },
+    {
+      "slug": "speech-core",
+      "name": "speech-core",
+      "url": "https://github.com/snepssen/speech-core",
+      "index": "HEARING",
+      "stack": "Swift",
+      "support": {
+        "macOS": "runs",
+        "iOS": "runs"
+      },
+      "glyph": "mic → vad → store",
+      "blurb": "The hearing layer Interpreter and companion-forge share: ObjCExceptions, SileroVAD, SampleBuffer and ModelStore, from one source.",
+      "go": "Open the repository →",
+      "repo": "https://github.com/snepssen/speech-core",
+      "accent": "--eco-speechcore",
+      "kind": "foundation"
+    },
+    {
+      "slug": "workshop-core",
+      "name": "workshop-core",
+      "url": "https://github.com/snepssen/workshop-core",
+      "index": "PLUMBING",
+      "platforms": "Python · standard library",
+      "glyph": "$ brew install …",
+      "blurb": "How the Python tools find the programs they need, and offer to install what is missing, from one source.",
+      "go": "Open the repository →",
+      "repo": "https://github.com/snepssen/workshop-core",
+      "accent": "--eco-workshopcore",
+      "kind": "foundation"
+    },
+    {
+      "slug": "site-core",
+      "name": "site-core",
+      "url": "https://github.com/snepssen/site-core",
+      "index": "PAGES",
+      "platforms": "Python · HTML",
+      "glyph": "one → every page",
+      "blurb": "The builder and project network every page here shares, kept in one place.",
+      "go": "Open the repository →",
+      "repo": "https://github.com/snepssen/site-core",
+      "accent": "--eco-sitecore",
+      "kind": "foundation",
+      "used_by": "every page in the workshop"
+    }
+  ]
+}

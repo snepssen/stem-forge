@@ -1,0 +1,7 @@
+  <p>The audio engine is C, written for this project, and built so that the same input and settings give the same bytes: every processor is a per-sample state machine that never sees the host’s buffer size, stems are summed in a fixed order one sample at a time, floating-point contraction and fast-math are off, and the core sets its own flush-to-zero mode on entry.</p>
+  <div class="readout two">
+    <div class="cell"><div class="n">bit-identical</div><div class="l">the <b>live preview</b> and the <b>export</b>: what you hear while tuning is exactly what is written</div></div>
+    <div class="cell"><div class="n">same SHA-256</div><div class="l">an export <b>rendered again</b> from its project file, on Linux arm64 and on the Steam Deck</div></div>
+  </div>
+  <p style="margin-top:26px">Every export writes a project file with the settings, the analysis, the models, the versions, and the SHA-256 of every input and output. <code>stemforge rerender</code> renders it again and compares every file.</p>
+  <p>Between Linux and macOS the master differs in one sample out of 20.9 million, by one step of 24-bit (−138 dBFS): Apple’s maths library rounds one function differently in the last bit. Each platform repeats itself exactly. Separation is deterministic per machine, not across them: CPU kernels differ by −129 dB between architectures, so the cache is per machine. <a href="https://github.com/snepssen/stem-forge/blob/main/docs/DECISIONS.md">The decisions, D3 and D20 →</a></p>

@@ -1,0 +1,27 @@
+  <p>The auto-mix reads the song’s analysis and decides, stem by stem, what helps it on small speakers and lossy encodes. Nothing is matched to a reference track: every rule reads a measurement of this song, and every decision is a sentence you can click to reach the control it set.</p>
+  <div class="grid">
+    <div class="card">
+      <h3>Bass you can hear on a phone</h3>
+      <p>High-pass at 28 Hz, mono below 120 Hz, and 2nd and 3rd harmonics of what is below 120 Hz, scaled by how much of the bass lives where phones play nothing. If the bass sits on the kick, it ducks for each hit.</p>
+    </div>
+    <div class="card">
+      <h3>Room for the vocal</h3>
+      <p>A high-pass under the lowest sustained note, a de-esser before any presence lift, and a dip in the instruments at 1–5 kHz keyed by the vocal, only where the masking map shows them colliding.</p>
+    </div>
+    <div class="card">
+      <h3>Checked against the codec</h3>
+      <p>Treble and attack moves are tried against AAC and Opus (and MP3) through your ffmpeg, and halved or dropped if the encoder’s noise or pre-echo gets worse. Air is never boosted.</p>
+    </div>
+  </div>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Target</th><th>Loudness</th><th>Ceiling</th><th>For</th></tr></thead>
+      <tbody>
+        <tr><td>YouTube</td><td class="mono">−14 LUFS</td><td class="mono">−1 dBTP</td><td>What YouTube plays everything at; louder only buys limiting</td></tr>
+        <tr><td>MP3 320 kbit/s</td><td class="mono">−12 LUFS</td><td class="mono">−1 dBTP</td><td>Checked after a real LAME encode</td></tr>
+        <tr><td>Car / Loud</td><td class="mono">−9 LUFS</td><td class="mono">−1 dBTP</td><td>Road noise; the log says how much limiting it costs</td></tr>
+        <tr><td>Audiophile</td><td class="mono">−18 LUFS</td><td class="mono">−0.5 dBTP</td><td>Lossless, and the limiter rarely acts</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="margin-top:26px">Streaming and Custom targets sit beside these, and your own JSON files add to the list. Album mode gives several songs one loudness and one tonal balance. Then the desk lets you change any of it by ear, with the loudness held at the target while you do.</p>
