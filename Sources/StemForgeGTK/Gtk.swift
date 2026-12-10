@@ -489,6 +489,11 @@ func loadCSS() {
     .sf-strip.selected { background: alpha(@accent_bg_color, 0.18); }
     .sf-why-line { padding: 3px 6px; border-radius: 6px; }
     .sf-why-line:hover { background: alpha(currentColor, 0.06); }
+    button.sf-why-line label { font-weight: normal; }
+    .card.sf-flash { box-shadow: 0 0 0 3px @accent_bg_color; transition: box-shadow 150ms ease-in; }
+    .card { transition: box-shadow 600ms ease-out; }
+    button.sf-ms { min-width: 22px; min-height: 22px; padding: 0 4px; font-weight: 600; font-size: smaller; }
+    button.sf-ms:checked { background: alpha(@accent_bg_color, 0.8); color: white; }
     """)
     gtk_style_context_add_provider_for_display(gdk_display_get_default(), OpaquePointer(provider),
                                                guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION))
@@ -579,4 +584,31 @@ func text(_ cr: Cairo, _ s: String, _ x: Double, _ y: Double, _ c: RGB, size: Do
     cairo_move_to(cr, x + dx, y - (middle ? Double(h) / 2 : 0))
     pango_cairo_show_layout(cr, layout)
     return Double(w)
+}
+
+// MARK: Development snapshots
+
+/// The scrollable content of each page, for development snapshots.
+nonisolated(unsafe) var snapshotTargets: [String: Widget] = [:]
+
+/// With STEMFORGE_SNAPSHOT=<dir>, saves `widget` as <dir>/<name>.png at its
+/// full allocated size (a scrolled page's whole content), on the window's
+/// background. A development aid for checking the window without a display.
+func saveSnapshot(_ widget: Widget, _ name: String) {
+    guard let dir = ProcessInfo.processInfo.environment["STEMFORGE_SNAPSHOT"], let native = gtk_widget_get_native(widget) else { return }
+    let w = Double(gtk_widget_get_width(widget)), h = Double(gtk_widget_get_height(widget))
+    guard w > 0, h > 0 else { return }
+    let snap = gtk_snapshot_new()!
+    var bg = isDark ? GdkRGBA(red: 0.14, green: 0.14, blue: 0.14, alpha: 1) : GdkRGBA(red: 0.98, green: 0.98, blue: 0.98, alpha: 1)
+    var rect = graphene_rect_t(origin: graphene_point_t(x: 0, y: 0), size: graphene_size_t(width: Float(w), height: Float(h)))
+    gtk_snapshot_append_color(snap, &bg, &rect)
+    let paintable = gtk_widget_paintable_new(widget)!
+    gdk_paintable_snapshot(paintable, snap, w, h)
+    guard let node = gtk_snapshot_free_to_node(snap) else { return }
+    let texture = gsk_renderer_render_texture(gtk_native_get_renderer(native), node, nil)
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    gdk_texture_save_to_png(texture, "\(dir)/\(name).png")
+    g_object_unref(UnsafeMutableRawPointer(texture))
+    gsk_render_node_unref(node)
+    g_object_unref(UnsafeMutableRawPointer(paintable))
 }

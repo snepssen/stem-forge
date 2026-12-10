@@ -243,6 +243,11 @@ func buildWindow(_ app: UnsafeMutablePointer<AdwApplication>) {
     shortcut(window, "<Control>e") { beginExport() }
     shortcut(window, "<Control><Shift>m") { model.confirmAutoMix() }
     shortcut(window, "<Control>comma") { settingsDialog() }
+    shortcut(window, "<Control><Shift>s") {
+        if let w = snapshotTargets[model.tab.rawValue] { saveSnapshot(w, model.tab.rawValue) }
+        if let d = snapshotTargets["dialog"], gtk_widget_get_root(d) != nil { saveSnapshot(d, "dialog") }
+        saveSnapshot(window, "window")
+    }
     shortcut(window, "<Control>z") { model.undo(); toastUndo() }
     shortcut(window, "<Control><Shift>z") { model.redo() }
     shortcut(window, "<Control>1") { switchTab(.stems, views) }
@@ -343,6 +348,7 @@ final class StemsPage {
         gtk_widget_set_hexpand(slider.widget, 1)
         let content = vbox(12, [list, hbox(12, [slider.widget, timeLabel]), nullLabel, expand(log.widget, v: true)])
         widget = margins(content, 18)
+        snapshotTargets["stems"] = widget
         model.watch(.project, .listen) { self.rebuild() }
         model.watch(.transport) { self.tick() }
     }

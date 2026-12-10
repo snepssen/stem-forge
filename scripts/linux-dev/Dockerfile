@@ -19,3 +19,5 @@ RUN python3 -m venv /opt/worker/.venv \
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
       libgtk-4-bin adwaita-icon-theme librsvg2-common fonts-cantarell fonts-dejavu-core ffmpeg \
     && rm -rf /var/lib/apt/lists/*
+# Development only: a virtual X display with exact input (scripts/linux-dev/x.sh).
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb xdotool x11-utils imagemagick && rm -rf /var/lib/apt/lists/*
