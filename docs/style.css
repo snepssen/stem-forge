@@ -186,3 +186,5 @@ footer{padding:44px 0 70px;color:var(--muted);font-size:14px}
   section{padding:48px 0}
   body{font-size:16px}
 }
+.note p{margin:0 0 10px}
+.note p:last-child{margin-bottom:0}

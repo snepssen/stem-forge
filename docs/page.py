@@ -50,7 +50,7 @@ PAGE = {
         "id": "get",
         "jump": "Get it",
         "eyebrow": "Get it",
-        "heading": "Build it from source",
+        "heading": "Install it",
         "body": "get.html",
     },
     {

@@ -745,3 +745,49 @@ null test −174.6 dBFS. That's 0.18× real time for pass 1, so a 3:38 song
 takes about 20 minutes. The vocals differ from the aarch64 CPU run by
 −129 dB (float32 kernels differ by architecture; the device and platform
 are why the separation cache is per machine).
+
+## D21. Installers, releases, Windows through WSL, and the icon
+
+- **One-line installers, as Voice Forge's:** `install.sh` (macOS, Linux) and
+  `install.ps1` (Windows). They take the latest GitHub release's build for the
+  machine, refuse it unless it matches the release's `SHA256SUMS`, and need no
+  sudo. The installers are separate programs the user runs; the app itself
+  still never downloads anything except the user's own model download and the
+  model-list check (D15). This rule is unchanged.
+- **The worker's environment is built on the user's machine**, not shipped:
+  PyTorch wheels are platform-specific and large, and the lockfile is already
+  hashed. The installer asks first, then runs the bundled
+  `setup-worker.sh --into <data>/worker-env` with a pinned uv (0.10.5, checked
+  against a SHA-256 written in the script), with Python itself managed by uv
+  under `<data>/python`. The environment sits beside the models, so updating
+  the app keeps it. A stamp of the lockfile's checksum means an unchanged
+  lockfile downloads nothing on a rerun. The app looks for
+  `<data>/worker-env/bin/python` after a checkout's `worker/.venv`.
+- **Linux without libadwaita** (SteamOS): the installer offers GNOME's
+  Flatpak runtime, per user, from Flathub; the launcher (D20) already uses it.
+- **Windows runs the Linux build in WSL 2.** A native Windows build would mean
+  either bundling GTK and libadwaita (LGPL) next to the app, which D5 rules
+  out, or a third window toolkit. WSL 2 with WSLg shows Linux windows and
+  plays sound on Windows 11 and on Windows 10 with WSL from the Store; Ubuntu
+  24.04 has libadwaita 1.5 as a system package, installed by apt inside that
+  distribution, so nothing is bundled. `install.ps1` installs WSL (with an
+  administrator prompt and a restart) if needed, installs the GTK packages,
+  runs `install.sh` inside, and adds a Start-menu shortcut through `wslg.exe`.
+  Separation runs on the CPU. **Untested:** nobody has run it on Windows. Its
+  syntax was checked with PowerShell's parser only.
+- **Releases:** `.github/workflows/release.yml` builds on each platform from a
+  `v*` tag, runs `swift test` first, and attaches the Mac zip, the Linux
+  tarballs (x86_64, aarch64) and `SHA256SUMS` to a **draft** release, which
+  someone must publish by hand.
+- **The icon** (`packaging/icon/stem-forge.svg`): one lime line, the finished
+  song, splitting into six strands in the stem colours. `scripts/make-icons.sh`
+  renders `AppIcon.icns` and a 256 px PNG; these are committed, so builds need
+  no image tools. Linux ships the SVG and the PNG under `share/icons`;
+  `install-desktop.sh` installs them, and the GTK window adds the folder's
+  icons to its search path, so the icon shows in the GNOME runtime as well.
+- **Tested:** `install.sh` on the Mac (an M1, app in /Applications, worker
+  built, analysis through it) and on the Steam Deck (the runtime already
+  present, worker built, analysis through it, the icon in the taskbar), both
+  from a local release folder (`STEMFORGE_FROM`), because no release is
+  published yet.
+

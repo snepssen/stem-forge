@@ -1,16 +1,25 @@
-  <p class="lede">There are no downloads yet. It builds from source on a Mac or in Docker for Linux, and each build is a folder you can move anywhere.</p>
+  <p class="lede">One line installs it. The script downloads the build for your machine from the latest release, checks it against the published SHA-256 sums, and asks before the one large download: the separation worker’s PyTorch environment. No sudo. Read the script first: it is short.</p>
 
   <div class="install">
     <div class="cmd">
       <div class="cmdhead"><span class="os">macOS · Apple Silicon</span><button class="copy" type="button">Copy</button></div>
-      <pre><code>git clone https://github.com/snepssen/stem-forge.git && cd stem-forge && scripts/setup-worker.sh && scripts/build-mac.sh</code></pre>
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/snepssen/stem-forge/main/install.sh | sh</code></pre>
     </div>
     <div class="cmd">
-      <div class="cmdhead"><span class="os">Linux · x86-64, built in Docker</span><button class="copy" type="button">Copy</button></div>
-      <pre><code>git clone https://github.com/snepssen/stem-forge.git && cd stem-forge && scripts/linux/package.sh x86_64</code></pre>
+      <div class="cmdhead"><span class="os">Linux · x86-64 and arm64, Steam Deck</span><button class="copy" type="button">Copy</button></div>
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/snepssen/stem-forge/main/install.sh | sh</code></pre>
+    </div>
+    <div class="cmd">
+      <div class="cmdhead"><span class="os">Windows 10/11 · through WSL 2, untested</span><button class="copy" type="button">Copy</button></div>
+      <pre><code>irm https://raw.githubusercontent.com/snepssen/stem-forge/main/install.ps1 | iex</code></pre>
     </div>
   </div>
-  <div class="note"><code>setup-worker.sh</code> builds the separation worker’s Python environment from a hashed lockfile; it needs uv, or Python 3.12. That is the one step that downloads packages (PyTorch’s CPU build on Linux). The Linux tarball’s <code>./stem-forge</code> uses your system’s GTK 4 and libadwaita, or GNOME’s Flatpak runtime where libadwaita is missing, as on SteamOS. <a href="https://github.com/snepssen/stem-forge/blob/main/docs/LINUX.md">Linux notes →</a></div>
+  <div class="note">
+    <p><b>macOS:</b> the app goes to Applications. It is signed ad-hoc, not notarised, so the script clears the download flag and says so.</p>
+    <p><b>Linux:</b> the app goes to <code>~/.local/share/stem-forge</code>, with a <code>stem-forge</code> command and an app-menu entry. It uses your system’s GTK 4 and libadwaita; where libadwaita is missing, as on SteamOS, the script offers GNOME’s Flatpak runtime, installed for your user only. <a href="https://github.com/snepssen/stem-forge/blob/main/docs/LINUX.md">Linux notes →</a></p>
+    <p><b>Windows:</b> there is no Windows build. The script installs the Linux build into WSL 2 (Ubuntu 24.04), where Windows shows it as an ordinary window with sound, and adds it to the Start menu. Nobody has run this yet. If it breaks, tell me what it printed: <a href="https://t.me/snepssen">Telegram</a>, <a href="mailto:snepssen@proton.me">snepssen@proton.me</a> or <a href="https://github.com/snepssen/stem-forge/issues">an issue</a>.</p>
+    <p>Run the script again to update; your models, projects and the worker’s environment are kept. To build from source instead: <code>scripts/build-mac.sh</code> on a Mac, <code>scripts/linux/package.sh</code> in Docker.</p>
+  </div>
 
   <div class="tablewrap">
     <table>
@@ -24,8 +33,8 @@
             <td>In a container: the whole window driven by hand, export, the test suite</td></tr>
         <tr><td>Desktop Linux with libadwaita (Mint, Fedora…)</td><td>GTK 4, system</td><td><span class="pill todo">Untested</span></td>
             <td>The launcher’s system path is the one Ubuntu uses, but no desktop has run it yet</td></tr>
-        <tr><td>Windows</td><td>—</td><td><span class="pill todo">None</span></td>
-            <td>No Windows build exists</td></tr>
+        <tr><td>Windows 10/11, WSL 2</td><td>GTK 4 in Ubuntu, through WSLg</td><td><span class="pill todo">Untested</span></td>
+            <td>The Linux build, installed into WSL by <code>install.ps1</code>. No Windows machine has run it</td></tr>
       </tbody>
     </table>
   </div>
