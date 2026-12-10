@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Stem Forge for Linux.
+#
+# Runs the window with this system's GTK 4 and libadwaita. Where libadwaita
+# is missing (SteamOS, for one), it runs inside GNOME's Flatpak runtime,
+# which brings both; nothing from either is bundled here (D5).
+#
+#   stem-forge [--project DIR] [--tab stems|analysis|mix]
+#   stem-forge cli ...          the command-line tool (bin/stemforge)
+#
+# STEMFORGE_RUNTIME=system|flatpak forces one or the other.
+set -euo pipefail
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+BIN="$HERE/bin/StemForgeGTK"
+
+if [ "${1:-}" = cli ]; then shift; exec "$HERE/bin/stemforge" "$@"; fi
+
+system_ok() { ! ldd "$BIN" 2>/dev/null | grep -q "not found"; }
+
+if [ "${STEMFORGE_RUNTIME:-}" != flatpak ] && system_ok; then
+  exec "$BIN" "$@"
+fi
+if [ "${STEMFORGE_RUNTIME:-}" = system ]; then
+  echo "stem-forge: this system lacks:" >&2
+  ldd "$BIN" | grep "not found" >&2
+  exit 1
+fi
+
+# GNOME's runtime: the newest installed branch, 46 or later.
+if ! command -v flatpak >/dev/null; then
+  echo "stem-forge: needs GTK 4 and libadwaita, from your system or GNOME's Flatpak runtime:" >&2
+  echo "  flatpak install flathub org.gnome.Platform//50" >&2
+  exit 1
+fi
+ARCH=$(uname -m)
+BRANCH=$(flatpak list --runtime --columns=application,branch,arch 2>/dev/null \
+  | awk -v a="$ARCH" '$1 == "org.gnome.Platform" && $3 == a && $2 ~ /^[0-9]+$/ && $2 >= 46 { print $2 }' | sort -n | tail -1)
+if [ -z "$BRANCH" ]; then
+  echo "stem-forge: libadwaita isn't installed. Install GNOME's runtime (once):" >&2
+  echo "  flatpak install flathub org.gnome.Platform//50" >&2
+  exit 1
+fi
+
+# Inside the runtime the host's /usr is out of reach, so the user's own
+# ffmpeg runs on the host through flatpak-spawn, and temporary files go
+# where both sides can see them.
+SHIM="${XDG_CACHE_HOME:-$HOME/.cache}/stem-forge/host-bin"
+TMP="${XDG_CACHE_HOME:-$HOME/.cache}/stem-forge/tmp"
+mkdir -p "$SHIM" "$TMP"
+if command -v ffmpeg >/dev/null; then
+  printf '#!/bin/sh\nexec flatpak-spawn --host %q "$@"\n' "$(command -v ffmpeg)" >"$SHIM/ffmpeg"
+  chmod +x "$SHIM/ffmpeg"
+else
+  rm -f "$SHIM/ffmpeg"
+fi
+
+exec flatpak run \
+  --filesystem=host --share=network --share=ipc --socket=wayland --socket=fallback-x11 \
+  --socket=pulseaudio --device=dri --talk-name=org.freedesktop.Flatpak \
+  --env=PATH="$SHIM:/app/bin:/usr/bin" --env=TMPDIR="$TMP" \
+  --command="$BIN" "org.gnome.Platform//$BRANCH" "$@"

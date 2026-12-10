@@ -1,0 +1,8 @@
+# Builds the Linux release (x86_64) for scripts/linux/package.sh: Swift 6.4 on
+# Ubuntu 24.04 with the GTK 4 and libadwaita headers. The binary links them
+# dynamically and finds them on the user's system or in GNOME's Flatpak
+# runtime at run time; nothing from them is copied into the tarball (D5).
+ARG BASE=swift:6.4-noble
+FROM $BASE
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends libgtk-4-dev libadwaita-1-dev rsync \
+    && rm -rf /var/lib/apt/lists/*

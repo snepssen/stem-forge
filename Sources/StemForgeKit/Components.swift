@@ -31,11 +31,16 @@ public struct FFmpegInfo: Equatable, Sendable {
         return "This copy is \(kind) (\(why)). Stem Forge runs it as a separate program and never ships or links it, so Stem Forge itself stays MIT."
     }
 
-    /// Where a user's ffmpeg usually lives, then $PATH.
+    /// Where a user's ffmpeg usually lives, then $PATH. Inside GNOME's
+    /// Flatpak runtime (the Linux launcher's fallback) /usr and /app are the
+    /// runtime's, not the user's, so only $PATH counts there: the launcher
+    /// puts a shim first that runs the host's ffmpeg.
     public static func candidates() -> [String] {
-        var dirs = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/snap/bin"]
+        let flatpak = FileManager.default.fileExists(atPath: "/.flatpak-info")
+        var dirs = flatpak ? [] : ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/snap/bin"]
         if let path = ProcessInfo.processInfo.environment["PATH"] {
             dirs += path.split(separator: ":").map(String.init)
+                .filter { !flatpak || !($0.hasPrefix("/usr/") || $0.hasPrefix("/app/") || $0 == "/bin" || $0 == "/sbin") }
         }
         var seen = Set<String>()
         return dirs.map { ($0 as NSString).appendingPathComponent("ffmpeg") }

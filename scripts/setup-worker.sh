@@ -20,7 +20,14 @@ if command -v uv >/dev/null; then
   uv venv --python 3.12 .venv
   uv pip install --python .venv/bin/python --require-hashes "${INDEX[@]}" --index-strategy unsafe-best-match -r "$LOCK"
 else
-  python3 -m venv .venv
+  # The lockfiles are resolved for Python 3.12.
+  PY=$(command -v python3.12 || true)
+  [ -z "$PY" ] && python3 -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))' 2>/dev/null && PY=$(command -v python3)
+  if [ -z "$PY" ]; then
+    echo "The worker needs Python 3.12. Install uv (https://docs.astral.sh/uv/), which fetches it, or Python 3.12, then run this again."
+    exit 1
+  fi
+  "$PY" -m venv .venv
   .venv/bin/pip install --no-cache-dir --require-hashes "${INDEX[@]}" -r "$LOCK"
 fi
 .venv/bin/python -E -s -c "import torch, numpy, scipy; print('torch', torch.__version__, 'mps', torch.backends.mps.is_available())"
