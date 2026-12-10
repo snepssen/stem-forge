@@ -12,14 +12,28 @@ public final class Mixer: @unchecked Sendable {
     // core keeps raw pointers to them for as long as the engine lives.
     private var storage: [(UnsafeMutablePointer<Float>, UnsafeMutablePointer<Float>, Int)] = []
 
+    private let owner: Mixer?          // a clone renders from its owner's storage
+
     public init(sampleRate: Double) {
         self.sampleRate = sampleRate
         engine = sf_engine_create(sampleRate)!
+        owner = nil
+    }
+
+    /// A second engine over the same stems (no copy), for rendering on
+    /// another thread while this one plays.
+    public init(sharing other: Mixer) {
+        sampleRate = other.sampleRate
+        engine = sf_engine_create(sampleRate)!
+        owner = other
+        names = other.names
+        for (l, r, n) in other.storage { sf_engine_add_stem(engine, l, r, UInt64(n)) }
     }
 
     deinit {
         sf_engine_destroy(engine)
-        for (l, r, _) in storage { l.deallocate(); r.deallocate() }
+        if let (l, r) = altStorage { l.deallocate(); r.deallocate() }
+        if owner == nil { for (l, r, _) in storage { l.deallocate(); r.deallocate() } }
     }
 
     public var length: Int { Int(sf_engine_length(engine)) }
@@ -50,8 +64,79 @@ public final class Mixer: @unchecked Sendable {
 
     public func reset(playhead: Int = 0) { sf_engine_reset(engine, UInt64(playhead)) }
 
-    /// Monitoring only (loudness-matched A/B); renders that are kept set it to 0.
-    public func setMonitorGain(_ db: Double) { sf_engine_set_monitor_gain(engine, db) }
+    // MARK: Listening (monitoring only; never in renderOffline)
+
+    public enum Source: Int32, Sendable { case processed = 0, original = 1, alt = 2 }
+
+    /// What the live output plays, at what gain (crossfaded over 15 ms).
+    public func setListen(_ source: Source, gainDB: Double) { sf_engine_set_listen(engine, source.rawValue, gainDB) }
+
+    private var altStorage: (UnsafeMutablePointer<Float>, UnsafeMutablePointer<Float>)?
+
+    /// The alternative source (a codec round-trip). Stop the live output first.
+    public func setAlt(_ buffer: StereoBuffer?) {
+        sf_engine_set_alt_source(engine, nil, nil, 0)
+        if let (l, r) = altStorage { l.deallocate(); r.deallocate(); altStorage = nil }
+        guard let b = buffer, b.frames > 0 else { return }
+        let l = UnsafeMutablePointer<Float>.allocate(capacity: b.frames)
+        let r = UnsafeMutablePointer<Float>.allocate(capacity: b.frames)
+        b.left.withUnsafeBufferPointer { l.initialize(from: $0.baseAddress!, count: b.frames) }
+        b.right.withUnsafeBufferPointer { r.initialize(from: $0.baseAddress!, count: b.frames) }
+        altStorage = (l, r)
+        sf_engine_set_alt_source(engine, l, r, UInt64(b.frames))
+    }
+
+    public var hasAlt: Bool { altStorage != nil }
+
+    public func setMonitor(_ params: sf_monitor_params) {
+        var p = params
+        sf_engine_set_monitor(engine, &p)
+    }
+
+    public var meters: sf_meters {
+        var m = sf_meters()
+        sf_engine_meters(engine, &m)
+        return m
+    }
+
+    public var integratedLUFS: Double? {
+        let v = sf_engine_integrated_lufs(engine)
+        return v <= -998 ? nil : v
+    }
+
+    public func resetMeters() { sf_engine_reset_meters(engine) }
+
+    /// -1: the master (pre: raw stem sum, post: processed master); -2: off.
+    public func setTap(_ stem: Int) { sf_engine_set_tap(engine, Int32(stem)) }
+
+    public func readTap(into pre: inout [Float], _ post: inout [Float]) -> Int {
+        let n = min(pre.count, post.count)
+        return pre.withUnsafeMutableBufferPointer { a in
+            post.withUnsafeMutableBufferPointer { b in
+                Int(sf_engine_read_tap(engine, a.baseAddress, b.baseAddress, UInt32(n)))
+            }
+        }
+    }
+
+    /// Peak of the raw stem sum in `buckets` equal slices, for a waveform.
+    public func overview(buckets: Int) -> [Float] {
+        guard length > 0, buckets > 0 else { return [] }
+        var out = [Float](repeating: 0, count: buckets)
+        let per = Double(length) / Double(buckets)
+        for b in 0..<buckets {
+            let a = Int(Double(b) * per), z = min(length, Int(Double(b + 1) * per))
+            var peak: Float = 0
+            var i = a
+            while i < z {
+                var l: Float = 0, r: Float = 0
+                for (sl, sr, n) in (owner?.storage ?? storage) where i < n { l += sl[i]; r += sr[i] }
+                peak = max(peak, abs(l), abs(r))
+                i += max(1, (z - a) / 256)          // a sampled peak is plenty for a picture
+            }
+            out[b] = peak
+        }
+        return out
+    }
 
     /// Frames the core's output lags its input internally (the limiter's
     /// lookahead); the core primes them on reset, so hosts never see it.
@@ -97,8 +182,8 @@ public final class Mixer: @unchecked Sendable {
 
     public var captured: Int { Int(sf_engine_captured(engine)) }
 
-    /// The offline export: the same render call the audio thread makes, in
-    /// bigger blocks, as fast as the CPU allows.
+    /// The offline export: the same mix the audio thread plays, without the
+    /// listening section, in bigger blocks, as fast as the CPU allows.
     public func renderOffline(frames: Int, blockSize: Int = 8192) -> StereoBuffer {
         var l = [Float](repeating: 0, count: frames), r = [Float](repeating: 0, count: frames)
         l.withUnsafeMutableBufferPointer { lp in
@@ -106,12 +191,32 @@ public final class Mixer: @unchecked Sendable {
                 var done = 0
                 while done < frames {
                     let n = min(blockSize, frames - done)
-                    sf_engine_render(engine, lp.baseAddress! + done, rp.baseAddress! + done, UInt32(n))
+                    sf_engine_render_export(engine, lp.baseAddress! + done, rp.baseAddress! + done, UInt32(n))
                     done += n
                 }
             }
         }
         return StereoBuffer(left: l, right: r, sampleRate: sampleRate)
+    }
+
+    /// Drives the live entry point the way an audio device does, in the given
+    /// block sizes (cycled): returns what is heard and what the export path
+    /// would have written (the capture), for the preview-against-export test.
+    public func renderLive(frames: Int, blocks: [Int] = [256]) -> (heard: StereoBuffer, exported: StereoBuffer) {
+        let cap = beginCapture(frames: frames)
+        var l = [Float](repeating: 0, count: frames), r = [Float](repeating: 0, count: frames)
+        l.withUnsafeMutableBufferPointer { lp in
+            r.withUnsafeMutableBufferPointer { rp in
+                var done = 0, k = 0
+                while done < frames {
+                    let n = min(max(1, blocks[k % blocks.count]), frames - done)
+                    sf_engine_render(engine, lp.baseAddress! + done, rp.baseAddress! + done, UInt32(n))
+                    done += n; k += 1
+                }
+            }
+        }
+        endCapture()
+        return (StereoBuffer(left: l, right: r, sampleRate: sampleRate), cap.buffer(sampleRate: sampleRate))
     }
 
     public final class Capture: @unchecked Sendable {

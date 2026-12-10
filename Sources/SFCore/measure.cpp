@@ -10,33 +10,6 @@
 
 namespace {
 
-// The BS.1770 pre-filter (high shelf) and RLB high-pass for any rate,
-// re-derived from their analogue prototypes (exactly the standard's
-// coefficients at 48 kHz).
-void kWeighting(double fs, sf::Biquad &shelf, sf::Biquad &hp) {
-    {
-        const double G = 3.999843853973347, f0 = 1681.974450955533, Q = 0.7071752369554196;
-        const double K = std::tan(sf::kPi * f0 / fs);
-        const double Vh = std::pow(10.0, G / 20.0);
-        const double Vb = std::pow(Vh, 0.4996667741545416);
-        const double a0 = 1 + K / Q + K * K;
-        shelf.b0 = (Vh + Vb * K / Q + K * K) / a0;
-        shelf.b1 = 2 * (K * K - Vh) / a0;
-        shelf.b2 = (Vh - Vb * K / Q + K * K) / a0;
-        shelf.a1 = 2 * (K * K - 1) / a0;
-        shelf.a2 = (1 - K / Q + K * K) / a0;
-    }
-    {
-        const double f0 = 38.13547087602444, Q = 0.5003270373238773;
-        const double K = std::tan(sf::kPi * f0 / fs);
-        const double a0 = 1 + K / Q + K * K;
-        hp.b0 = 1.0; hp.b1 = -2.0; hp.b2 = 1.0;
-        hp.a1 = 2 * (K * K - 1) / a0;
-        hp.a2 = (1 - K / Q + K * K) / a0;
-    }
-    shelf.active = hp.active = true;
-}
-
 inline double lk(double meanSquare) { return -0.691 + 10.0 * std::log10(std::max(meanSquare, 1e-30)); }
 
 // numpy's default percentile: linear between the closest ranks.
@@ -60,7 +33,7 @@ extern "C" void sf_measure_loudness(const float *l, const float *r, uint64_t fra
     const uint64_t n = (frames + hop - 1) / hop;
     std::vector<double> z(n, 0.0);           // Σ channels of each 100 ms block's mean square
     sf::Biquad shelf, hp;
-    kWeighting(fs, shelf, hp);
+    sf::kWeighting(fs, shelf, hp);
     sf::TruePeakDetector<32> tp;
     double peak = 0, tpeak = 0;
     for (uint64_t i = 0; i < frames + sf::TruePeakDetector<32>::D + 1; ++i) {

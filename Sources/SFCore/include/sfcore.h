@@ -168,10 +168,60 @@ void sf_stem_params_default(sf_stem_params *p);
 void sf_engine_set_master_params(sf_engine *e, const sf_master_params *p);
 void sf_master_params_default(sf_master_params *p);
 
-/* Monitoring only: a gain after the master, for loudness-matched A/B. Set
- * it back to 0 dB before rendering anything that is kept. Takes effect at
- * the next render call, gliding over 20 ms. */
-void sf_engine_set_monitor_gain(sf_engine *e, double db);
+/* ── Listening (Phase 4). Everything here is monitoring only: it runs in
+ * sf_engine_render (the live preview) after the master, and never in
+ * sf_engine_render_export, so nothing heard through it can end up in a file.
+ *
+ * What is heard: the processed master, the original (the stems summed raw,
+ * with this engine's mutes), or an alternative buffer the host supplies (a
+ * codec round-trip of the master), each at its own gain, sample-aligned with
+ * the playhead. Switching crossfades over 15 ms. Then the playback
+ * simulation: an optional fold to mono, an EQ curve and a level. */
+typedef enum { SF_LISTEN_PROCESSED = 0, SF_LISTEN_ORIGINAL = 1, SF_LISTEN_ALT = 2 } sf_listen;
+
+void sf_engine_set_listen(sf_engine *e, int32_t source, double gain_db);
+
+/* Host-owned, frames long, aligned with the stems; set it only while nothing
+ * renders (stop the live output first). NULL removes it. */
+void sf_engine_set_alt_source(sf_engine *e, const float *left, const float *right, uint64_t frames);
+
+#define SF_MAX_MONITOR_BANDS 8
+typedef struct {
+    int32_t mono;                           /* fold to mono first (phone speakers) */
+    sf_eq_band eq[SF_MAX_MONITOR_BANDS];
+    double gain_db;                         /* the curve's level correction */
+} sf_monitor_params;
+
+void sf_monitor_params_default(sf_monitor_params *p);
+void sf_engine_set_monitor(sf_engine *e, const sf_monitor_params *p);
+
+/* Live meters of the processed master (what is exported, before the
+ * listening section), updated every 100 ms by sf_engine_render. −999 where
+ * there is nothing to show yet. */
+typedef struct {
+    uint64_t hops;                          /* 100 ms steps metered since the last meter reset */
+    double momentary_lufs;                  /* 400 ms */
+    double short_term_lufs;                 /* 3 s */
+    double true_peak_dbtp;                  /* the last 100 ms, 4× oversampled */
+    double max_true_peak_dbtp;              /* since the meter reset */
+    double correlation;                     /* the last 400 ms, −1 .. 1 */
+    double comp_gr_db;                      /* most reduction in the last 100 ms */
+    double limiter_gr_db;
+    double stem_peak_dbfs[SF_MAX_STEMS];    /* each stem after its fader, the last 100 ms */
+} sf_meters;
+
+void sf_engine_meters(const sf_engine *e, sf_meters *out);
+/* BS.1770 gated loudness of everything metered since the last meter reset. */
+double sf_engine_integrated_lufs(const sf_engine *e);
+/* Takes effect at the next render call; sf_engine_reset also resets them. */
+void sf_engine_reset_meters(sf_engine *e);
+
+/* A spectrum tap: the mid signal of one stem before (pre) and after its
+ * processing (post, before the fader), or with stem −1 of the raw stem sum
+ * and the processed master; −2 turns it off. read_tap copies the newest
+ * `frames` samples (at most 16384) and returns how many it copied. */
+void sf_engine_set_tap(sf_engine *e, int32_t stem);
+uint32_t sf_engine_read_tap(const sf_engine *e, float *pre, float *post, uint32_t frames);
 
 /* Frames the output lags the input by internally; sf_engine_reset primes the
  * chain with them, so the host never sees it. Constant for an engine. */
@@ -185,12 +235,17 @@ void sf_engine_reset(sf_engine *e, uint64_t playhead);
 uint64_t sf_engine_playhead(const sf_engine *e);
 uint64_t sf_engine_length(const sf_engine *e);
 
-/* Renders nframes of the processed mix into out_l / out_r and advances the
- * playhead. Past the end of the stems it renders silence (tails included).
+/* The live render: nframes of what is heard (the listening section's choice)
+ * into out_l / out_r, and advances the playhead. Past the end of the stems it renders silence (tails included).
  * Real-time safe: no allocation, no locks, no I/O. */
 void sf_engine_render(sf_engine *e, float *out_l, float *out_r, uint32_t nframes);
 
-/* Optional: every rendered frame is also copied here (preallocated, host-owned),
+/* The same mix with nothing of the listening section: what files are made
+ * from. Meters, tap and timing stats are left alone. */
+void sf_engine_render_export(sf_engine *e, float *out_l, float *out_r, uint32_t nframes);
+
+/* Optional: every rendered frame of the processed master (before the
+ * listening section) is also copied here (preallocated, host-owned),
  * until it is full. The spike uses this to capture the live output. */
 void sf_engine_set_capture(sf_engine *e, float *cap_l, float *cap_r, uint64_t capacity);
 uint64_t sf_engine_captured(const sf_engine *e);

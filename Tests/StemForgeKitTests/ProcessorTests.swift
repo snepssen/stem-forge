@@ -98,4 +98,72 @@ import SFCore
             #expect(abs((m.truePeakDBTP ?? 0) - level) < 0.05, "true peak \(m.truePeakDBTP ?? 0)")
         }
     }
+
+    // MARK: Phase 4: the listening section
+
+    static func simCurve() -> sf_monitor_params {
+        var m = sf_monitor_params()
+        sf_monitor_params_default(&m)
+        m.mono = 1
+        m.gain_db = -2
+        withUnsafeMutablePointer(to: &m.eq) { t in
+            t.withMemoryRebound(to: sf_eq_band.self, capacity: Int(SF_MAX_MONITOR_BANDS)) {
+                $0[0] = sf_eq_band(type: Int32(SF_EQ_HIGH_PASS.rawValue), freq_hz: 400, gain_db: 0, q: 0.7)
+                $0[1] = sf_eq_band(type: Int32(SF_EQ_PEAK.rawValue), freq_hz: 2500, gain_db: 4, q: 1)
+            }
+        }
+        return m
+    }
+
+    /// The brief's "preview vs offline render" null: whatever the listening
+    /// section does (a simulation, a matched gain, the spectrum tap, device-
+    /// sized blocks), the processed master the live path makes is the export,
+    /// bit for bit.
+    @Test func previewNullsAgainstExport() {
+        let (mixer, names) = Self.mixer()
+        Self.fullChain(mixer, names: names)
+        mixer.reset()
+        let export = mixer.renderOffline(frames: mixer.length)
+        mixer.setMonitor(Self.simCurve())
+        mixer.setListen(.processed, gainDB: -3.5)
+        mixer.setTap(1)
+        mixer.reset()
+        let live = mixer.renderLive(frames: mixer.length, blocks: [256, 13, 1024, 441, 1, 2048])
+        #expect(NullTest.compare(export, live.exported).identicalBits)
+        #expect(!NullTest.compare(export, live.heard).identicalBits)      // the simulation is heard, not exported
+    }
+
+    /// "Original" plays the stems summed raw, with the processing on: the
+    /// same bits as the bypassed mix.
+    @Test func originalIsTheRawSum() {
+        let (mixer, names) = Self.mixer(seconds: 2)
+        mixer.reset()
+        let raw = mixer.renderOffline(frames: mixer.length)
+        Self.fullChain(mixer, names: names)
+        mixer.setListen(.original, gainDB: 0)
+        mixer.reset()
+        let live = mixer.renderLive(frames: mixer.length, blocks: [256])
+        #expect(NullTest.compare(raw, live.heard).identicalBits)
+        #expect(!NullTest.compare(raw, live.exported).identicalBits)
+    }
+
+    /// The live meters agree with the offline measurement of the same audio.
+    @Test func liveMetersAgreeWithTheMeasurement() {
+        let (mixer, names) = Self.mixer(seconds: 6)
+        Self.fullChain(mixer, names: names)
+        mixer.setTap(-1)
+        mixer.reset()
+        let live = mixer.renderLive(frames: mixer.length, blocks: [512])
+        let measured = Loudness.measure(live.exported)
+        let m = mixer.meters
+        #expect(m.hops == UInt64(mixer.length / 4800))
+        #expect(abs((mixer.integratedLUFS ?? 0) - (measured.integratedLUFS ?? 99)) < 0.05)
+        #expect(abs(m.max_true_peak_dbtp - (measured.truePeakDBTP ?? 99)) < 0.05)
+        #expect(m.correlation > 0 && m.correlation <= 1)
+        var pre = [Float](repeating: 0, count: 4096), post = pre
+        #expect(mixer.readTap(into: &pre, &post) == 4096)
+        let tail = mixer.length - 4096
+        let mid = (0..<4096).map { 0.5 * (live.exported.left[tail + $0] + live.exported.right[tail + $0]) }
+        #expect(zip(mid, post).allSatisfy { abs($0 - $1) < 1e-6 })
+    }
 }

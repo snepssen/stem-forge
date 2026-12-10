@@ -763,13 +763,13 @@ final class AppModel: ObservableObject {
     /// the mutes, loudness-matched.
     func applyListening() {
         guard let p = project else { return }
-        if listenProcessed, var settings = mix?.settings {
-            for g in muted { settings.stems[g, default: .init()].mute = true }
-            settings.apply(to: p.mixer, groups: p.file.stems.map(\.group))
-            p.mixer.setMonitorGain(matchGainDB.processed)
+        var settings = mix?.settings ?? MixSettings()
+        for g in muted { settings.stems[g, default: .init()].mute = true }
+        settings.apply(to: p.mixer, groups: p.file.stems.map(\.group))
+        if listenProcessed, mix != nil {
+            p.mixer.setListen(.processed, gainDB: matchGainDB.processed)
         } else {
-            p.mixer.setBypassed(muted: Set(p.file.stems.enumerated().filter { muted.contains($0.element.group) }.map(\.offset)))
-            p.mixer.setMonitorGain(mix == nil ? 0 : matchGainDB.original)
+            p.mixer.setListen(.original, gainDB: mix == nil ? 0 : matchGainDB.original)
         }
     }
 

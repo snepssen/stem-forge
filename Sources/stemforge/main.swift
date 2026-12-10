@@ -151,7 +151,6 @@ do {
             if let out = value("--render"), command == "mix" {
                 // A listening copy; the real export (with its report) is Phase 5.
                 plan.settings.apply(to: project.mixer, groups: project.file.stems.map(\.group))
-                project.mixer.setMonitorGain(0)
                 project.mixer.reset()
                 let r0 = Date()
                 let buf = project.mixer.renderOffline(frames: project.mixer.length)
