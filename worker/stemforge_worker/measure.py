@@ -38,3 +38,30 @@ def measure_file(path, ffmpeg=None, codec=False, codecs=None):
         chosen = None if codecs is None else [table[c] for c in codecs if c in table]
         out["codec"] = A.codec_damage(ffmpeg, x, rate, A.onsets(mono, rate), st, chosen)
     return out
+
+
+def codec_roundtrip(path, out, codec, ffmpeg):
+    """Phase 4's codec preview: encode a rendered master with the user's
+    ffmpeg, decode it, line it up with the original sample for sample (the
+    encoder's priming delay removed) and write it as a float WAV of the same
+    length, so the app can switch to it mid-song."""
+    import tempfile
+    x, rate = wavio.read(path)
+    x = np.asarray(x, dtype=np.float64)
+    table = {c[0]: c for c in A.CODECS + A.MORE_CODECS}
+    if codec not in table:
+        raise ValueError(f"unknown codec {codec}")
+    _, label, enc, ext = table[codec]
+    with tempfile.TemporaryDirectory() as tmp:
+        y, size = A._roundtrip(ffmpeg, path, rate, enc, ext, tmp)
+    d = A._align(x, y, rate)
+    y = y[:, d:] if d >= 0 else np.pad(y, ((0, 0), (-d, 0)))
+    n = x.shape[1]
+    y = y[:, :n] if y.shape[1] >= n else np.pad(y, ((0, 0), (0, n - y.shape[1])))
+    wavio.write_float(out, y.astype(np.float32), rate)
+    hop = int(round(rate * A.FRAME_S))
+    frames = max(1, int(math.ceil(n / hop)))
+    integrated, _, _ = A.loudness(y, rate, hop, frames)
+    return {"path": out, "codec": codec, "label": label, "delay_samples": int(d),
+            "kbps": round(size * 8 / (n / rate) / 1000, 1),
+            "lufs_integrated": A._rs(integrated, 2), "true_peak_dbtp": A._rs(A.true_peak(y), 2)}

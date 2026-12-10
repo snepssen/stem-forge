@@ -1,0 +1,143 @@
+{
+  "format": "stem-forge-preset",
+  "scope": "stem",
+  "id": "club",
+  "name": "Club",
+  "about": "For big systems that play the sub in mono: the low end mono up to 150 Hz, a kick that punches through the bass, firmer bass and vocal compression, and the other parts kept out of the low end.",
+  "kinds": {
+    "bass": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [
+        {
+          "shape": "wide",
+          "hz": 1000,
+          "q": 1,
+          "keyHz": 72,
+          "keyQ": 0.5,
+          "thresholdDB": -30,
+          "ratio": 20,
+          "maxCutDB": 4,
+          "attackMS": 1,
+          "releaseMS": 120,
+          "key": "drums",
+          "note": "ducks on each kick"
+        }
+      ],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 30,
+          "gainDB": 0,
+          "q": 0.707
+        },
+        {
+          "type": "low_shelf",
+          "hz": 60,
+          "gainDB": 1.5,
+          "q": 0.7
+        }
+      ],
+      "monoBelowHz": 150,
+      "compressor": {
+        "thresholdDB": -18,
+        "ratio": 4,
+        "kneeDB": 6,
+        "attackMS": 5,
+        "releaseMS": 80,
+        "makeupDB": 0
+      }
+    },
+    "drums": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 30,
+          "gainDB": 0,
+          "q": 0.707
+        },
+        {
+          "type": "peak",
+          "hz": 60,
+          "gainDB": 1.5,
+          "q": 1
+        }
+      ],
+      "monoBelowHz": 150,
+      "transient": {
+        "attack": 0.4,
+        "sustain": 0,
+        "maxDB": 4
+      }
+    },
+    "vocals": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [
+        {
+          "shape": "band",
+          "hz": 6500,
+          "q": 1.2,
+          "keyHz": 6500,
+          "keyQ": 1.2,
+          "thresholdDB": -30,
+          "ratio": 4,
+          "maxCutDB": 5,
+          "attackMS": 1,
+          "releaseMS": 60,
+          "note": "de-esser"
+        }
+      ],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 100,
+          "gainDB": 0,
+          "q": 0.707
+        },
+        {
+          "type": "peak",
+          "hz": 3000,
+          "gainDB": 1,
+          "q": 0.8
+        }
+      ],
+      "monoBelowHz": 150,
+      "compressor": {
+        "thresholdDB": -20,
+        "ratio": 3,
+        "kneeDB": 6,
+        "attackMS": 5,
+        "releaseMS": 100,
+        "makeupDB": 1
+      }
+    },
+    "other": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 120,
+          "gainDB": 0,
+          "q": 0.707
+        },
+        {
+          "type": "peak",
+          "hz": 400,
+          "gainDB": -1.5,
+          "q": 0.8
+        }
+      ],
+      "monoBelowHz": 150
+    }
+  }
+}

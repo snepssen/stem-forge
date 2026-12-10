@@ -1,0 +1,37 @@
+{
+  "format": "stem-forge-preset",
+  "scope": "master",
+  "id": "club",
+  "name": "Club",
+  "about": "Loud for DJ sets and club systems: −8 LUFS, firmer glue, a lift at 60 Hz, fast limiter release.",
+  "profile": "club",
+  "master": {
+    "eq": [
+      {
+        "type": "peak",
+        "hz": 60,
+        "gainDB": 1,
+        "q": 0.9
+      },
+      {
+        "type": "high_shelf",
+        "hz": 10000,
+        "gainDB": 0.5,
+        "q": 0.7
+      }
+    ],
+    "compressor": {
+      "thresholdDB": -18,
+      "ratio": 2,
+      "kneeDB": 6,
+      "attackMS": 10,
+      "releaseMS": 120,
+      "makeupDB": 0
+    },
+    "driveDB": 0,
+    "limiter": {
+      "ceilingDBTP": -0.5,
+      "releaseMS": 40
+    }
+  }
+}

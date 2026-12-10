@@ -1,0 +1,138 @@
+{
+  "format": "stem-forge-preset",
+  "scope": "stem",
+  "id": "youtube",
+  "name": "YouTube",
+  "about": "Balanced for playback at −14 LUFS after YouTube's AAC/Opus encode: moderate harmonics and attack, and nothing extra above 12 kHz, where the encoder throws detail away.",
+  "kinds": {
+    "bass": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [
+        {
+          "shape": "wide",
+          "hz": 1000,
+          "q": 1,
+          "keyHz": 72,
+          "keyQ": 0.5,
+          "thresholdDB": -30,
+          "ratio": 20,
+          "maxCutDB": 2.5,
+          "attackMS": 1,
+          "releaseMS": 120,
+          "key": "drums",
+          "note": "ducks on each kick"
+        }
+      ],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 28,
+          "gainDB": 0,
+          "q": 0.707
+        }
+      ],
+      "monoBelowHz": 120,
+      "harmonics": {
+        "cutoffHz": 120,
+        "amount": 0.2,
+        "second": 0.6
+      }
+    },
+    "drums": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 28,
+          "gainDB": 0,
+          "q": 0.707
+        }
+      ],
+      "transient": {
+        "attack": 0.25,
+        "sustain": 0,
+        "maxDB": 3
+      }
+    },
+    "vocals": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [
+        {
+          "shape": "band",
+          "hz": 6500,
+          "q": 1.2,
+          "keyHz": 6500,
+          "keyQ": 1.2,
+          "thresholdDB": -30,
+          "ratio": 4,
+          "maxCutDB": 5,
+          "attackMS": 1,
+          "releaseMS": 60,
+          "note": "de-esser"
+        }
+      ],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 80,
+          "gainDB": 0,
+          "q": 0.707
+        },
+        {
+          "type": "peak",
+          "hz": 3500,
+          "gainDB": 1.5,
+          "q": 0.9
+        },
+        {
+          "type": "high_shelf",
+          "hz": 12000,
+          "gainDB": -1,
+          "q": 0.7
+        }
+      ],
+      "monoBelowHz": 120,
+      "compressor": {
+        "thresholdDB": -20,
+        "ratio": 2,
+        "kneeDB": 6,
+        "attackMS": 5,
+        "releaseMS": 100,
+        "makeupDB": 0
+      }
+    },
+    "other": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 40,
+          "gainDB": 0,
+          "q": 0.707
+        },
+        {
+          "type": "peak",
+          "hz": 250,
+          "gainDB": -1,
+          "q": 0.8
+        },
+        {
+          "type": "high_shelf",
+          "hz": 12000,
+          "gainDB": -1,
+          "q": 0.7
+        }
+      ]
+    }
+  }
+}

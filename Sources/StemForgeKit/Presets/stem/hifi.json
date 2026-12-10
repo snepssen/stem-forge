@@ -1,0 +1,80 @@
+{
+  "format": "stem-forge-preset",
+  "scope": "stem",
+  "id": "hifi",
+  "name": "Hi-Fi",
+  "about": "For good speakers and lossless files: only clean-up (rumble filters, a gentle de-esser), no harmonics, no transient lift, no compression.",
+  "kinds": {
+    "bass": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 25,
+          "gainDB": 0,
+          "q": 0.707
+        }
+      ],
+      "monoBelowHz": 80
+    },
+    "drums": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 25,
+          "gainDB": 0,
+          "q": 0.707
+        }
+      ]
+    },
+    "vocals": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [
+        {
+          "shape": "band",
+          "hz": 6500,
+          "q": 1.2,
+          "keyHz": 6500,
+          "keyQ": 1.2,
+          "thresholdDB": -28,
+          "ratio": 4,
+          "maxCutDB": 3,
+          "attackMS": 1,
+          "releaseMS": 60,
+          "note": "de-esser"
+        }
+      ],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 70,
+          "gainDB": 0,
+          "q": 0.707
+        }
+      ]
+    },
+    "other": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 30,
+          "gainDB": 0,
+          "q": 0.707
+        }
+      ]
+    }
+  }
+}

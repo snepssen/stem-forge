@@ -1,0 +1,31 @@
+{
+  "format": "stem-forge-preset",
+  "scope": "master",
+  "id": "youtube",
+  "name": "YouTube",
+  "about": "−14 LUFS and −1 dBTP with gentle glue; nothing added above 12 kHz, where the encoder cuts.",
+  "profile": "youtube",
+  "master": {
+    "eq": [
+      {
+        "type": "high_shelf",
+        "hz": 12000,
+        "gainDB": -0.5,
+        "q": 0.7
+      }
+    ],
+    "compressor": {
+      "thresholdDB": -18,
+      "ratio": 1.5,
+      "kneeDB": 6,
+      "attackMS": 30,
+      "releaseMS": 200,
+      "makeupDB": 0
+    },
+    "driveDB": 0,
+    "limiter": {
+      "ceilingDBTP": -1,
+      "releaseMS": 120
+    }
+  }
+}

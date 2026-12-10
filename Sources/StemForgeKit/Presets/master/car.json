@@ -1,0 +1,37 @@
+{
+  "format": "stem-forge-preset",
+  "scope": "master",
+  "id": "car",
+  "name": "Car",
+  "about": "Against the cabin's bass boost and road noise: less below 100 Hz, a little more around 3 kHz, firmer glue, −9 LUFS.",
+  "profile": "car",
+  "master": {
+    "eq": [
+      {
+        "type": "low_shelf",
+        "hz": 100,
+        "gainDB": -1.5,
+        "q": 0.7
+      },
+      {
+        "type": "peak",
+        "hz": 3000,
+        "gainDB": 1,
+        "q": 0.7
+      }
+    ],
+    "compressor": {
+      "thresholdDB": -18,
+      "ratio": 2,
+      "kneeDB": 6,
+      "attackMS": 20,
+      "releaseMS": 150,
+      "makeupDB": 0
+    },
+    "driveDB": 0,
+    "limiter": {
+      "ceilingDBTP": -1,
+      "releaseMS": 60
+    }
+  }
+}

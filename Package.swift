@@ -33,7 +33,7 @@ var targets: [Target] = [
         name: "StemForgeKit",
         dependencies: kitDependencies,
         path: "Sources/StemForgeKit",
-        resources: [.copy("Profiles")]),
+        resources: [.copy("Profiles"), .copy("Presets")]),
     .executableTarget(
         name: "stemforge",
         dependencies: ["StemForgeKit"],

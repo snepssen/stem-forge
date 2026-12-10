@@ -1,0 +1,147 @@
+{
+  "format": "stem-forge-preset",
+  "scope": "stem",
+  "id": "small_speaker",
+  "name": "Small Speaker",
+  "about": "Phones and laptops play nothing below 150–200 Hz: the bass and kick are carried by their harmonics, the low mids are cleared, and the voice gets presence.",
+  "kinds": {
+    "bass": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [
+        {
+          "shape": "wide",
+          "hz": 1000,
+          "q": 1,
+          "keyHz": 72,
+          "keyQ": 0.5,
+          "thresholdDB": -30,
+          "ratio": 20,
+          "maxCutDB": 3,
+          "attackMS": 1,
+          "releaseMS": 120,
+          "key": "drums",
+          "note": "ducks on each kick"
+        }
+      ],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 35,
+          "gainDB": 0,
+          "q": 0.707
+        },
+        {
+          "type": "low_shelf",
+          "hz": 60,
+          "gainDB": -3,
+          "q": 0.7
+        }
+      ],
+      "monoBelowHz": 150,
+      "harmonics": {
+        "cutoffHz": 140,
+        "amount": 0.35,
+        "second": 0.6
+      },
+      "compressor": {
+        "thresholdDB": -22,
+        "ratio": 3,
+        "kneeDB": 6,
+        "attackMS": 10,
+        "releaseMS": 120,
+        "makeupDB": 0
+      }
+    },
+    "drums": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 40,
+          "gainDB": 0,
+          "q": 0.707
+        }
+      ],
+      "monoBelowHz": 150,
+      "harmonics": {
+        "cutoffHz": 110,
+        "amount": 0.2,
+        "second": 0.6
+      },
+      "transient": {
+        "attack": 0.4,
+        "sustain": 0,
+        "maxDB": 4
+      }
+    },
+    "vocals": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [
+        {
+          "shape": "band",
+          "hz": 6500,
+          "q": 1.2,
+          "keyHz": 6500,
+          "keyQ": 1.2,
+          "thresholdDB": -30,
+          "ratio": 4,
+          "maxCutDB": 5,
+          "attackMS": 1,
+          "releaseMS": 60,
+          "note": "de-esser"
+        }
+      ],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 110,
+          "gainDB": 0,
+          "q": 0.707
+        },
+        {
+          "type": "peak",
+          "hz": 3500,
+          "gainDB": 2.5,
+          "q": 0.9
+        }
+      ],
+      "monoBelowHz": 150,
+      "compressor": {
+        "thresholdDB": -24,
+        "ratio": 3,
+        "kneeDB": 6,
+        "attackMS": 5,
+        "releaseMS": 100,
+        "makeupDB": 1.5
+      }
+    },
+    "other": {
+      "gainDB": 0,
+      "pan": 0,
+      "mute": false,
+      "dynamics": [],
+      "eq": [
+        {
+          "type": "high_pass",
+          "hz": 80,
+          "gainDB": 0,
+          "q": 0.707
+        },
+        {
+          "type": "peak",
+          "hz": 250,
+          "gainDB": -2,
+          "q": 0.7
+        }
+      ],
+      "monoBelowHz": 150
+    }
+  }
+}

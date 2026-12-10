@@ -1,0 +1,43 @@
+{
+  "format": "stem-forge-preset",
+  "scope": "master",
+  "id": "small_speaker",
+  "name": "Small Speaker",
+  "about": "For phones and laptops: the lows that can't be played taken down, presence up, −14 LUFS.",
+  "profile": "streaming",
+  "master": {
+    "eq": [
+      {
+        "type": "high_pass",
+        "hz": 30,
+        "gainDB": 0,
+        "q": 0.7
+      },
+      {
+        "type": "low_shelf",
+        "hz": 120,
+        "gainDB": -1.5,
+        "q": 0.7
+      },
+      {
+        "type": "peak",
+        "hz": 3500,
+        "gainDB": 1.5,
+        "q": 0.8
+      }
+    ],
+    "compressor": {
+      "thresholdDB": -18,
+      "ratio": 1.5,
+      "kneeDB": 6,
+      "attackMS": 30,
+      "releaseMS": 200,
+      "makeupDB": 0
+    },
+    "driveDB": 0,
+    "limiter": {
+      "ceilingDBTP": -1,
+      "releaseMS": 120
+    }
+  }
+}

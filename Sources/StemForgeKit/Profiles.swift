@@ -26,7 +26,7 @@ public struct LoudnessProfile: Codable, Sendable, Equatable, Identifiable {
 
     public var checkedCodecs: [String] { codecs ?? ["aac_128", "opus_160"] }
 
-    public static let order = ["youtube", "streaming", "car", "mp3_320", "audiophile", "custom"]
+    public static let order = ["youtube", "streaming", "car", "club", "mp3_320", "audiophile", "custom"]
 
     /// ~/Library/Application Support/Stem Forge/profiles (macOS),
     /// $XDG_DATA_HOME/stem-forge/profiles (Linux).
@@ -47,25 +47,8 @@ public struct LoudnessProfile: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
-    /// The profiles shipped with Stem Forge. Looked up by hand rather than
-    /// through Bundle.module, which stops the program when its bundle isn't
-    /// where the toolchain expects (a hand-assembled .app, the CLI inside it).
-    static var builtInFolder: URL? {
-        let fm = FileManager.default
-        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent()
-        var bases: [URL] = [Bundle.main.resourceURL, Bundle.main.bundleURL, exe, exe.appendingPathComponent("../Resources")].compactMap { $0 }
-        bases = bases.map { $0.standardizedFileURL }
-        for base in bases {
-            for name in ["StemForge_StemForgeKit.bundle", "StemForge_StemForgeKit.resources"] {
-                for sub in ["Profiles", "Contents/Resources/Profiles"] {
-                    let u = base.appendingPathComponent(name).appendingPathComponent(sub)
-                    if fm.fileExists(atPath: u.path) { return u }
-                }
-            }
-        }
-        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Profiles")
-        return fm.fileExists(atPath: source.path) ? source : nil
-    }
+    /// The profiles shipped with Stem Forge.
+    static var builtInFolder: URL? { BuiltIn.folder("Profiles") }
 
     public static func named(_ id: String) -> LoudnessProfile? { all().first { $0.id == id } }
 
@@ -75,5 +58,27 @@ public struct LoudnessProfile: Codable, Sendable, Equatable, Identifiable {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(self).write(to: Self.userFolder.appendingPathComponent("\(id).json"), options: .atomic)
+    }
+}
+
+/// Data shipped with Stem Forge (profiles, presets). Looked up by hand rather
+/// than through Bundle.module, which stops the program when its bundle isn't
+/// where the toolchain expects (a hand-assembled .app, the CLI inside it).
+enum BuiltIn {
+    static func folder(_ name: String) -> URL? {
+        let fm = FileManager.default
+        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent()
+        var bases: [URL] = [Bundle.main.resourceURL, Bundle.main.bundleURL, exe, exe.appendingPathComponent("../Resources")].compactMap { $0 }
+        bases = bases.map { $0.standardizedFileURL }
+        for base in bases {
+            for bundle in ["StemForge_StemForgeKit.bundle", "StemForge_StemForgeKit.resources"] {
+                for sub in [name, "Contents/Resources/" + name] {
+                    let u = base.appendingPathComponent(bundle).appendingPathComponent(sub)
+                    if fm.fileExists(atPath: u.path) { return u }
+                }
+            }
+        }
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(name)
+        return fm.fileExists(atPath: source.path) ? source : nil
     }
 }

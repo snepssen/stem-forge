@@ -1,0 +1,24 @@
+{
+  "format": "stem-forge-preset",
+  "scope": "master",
+  "id": "hifi",
+  "name": "Hi-Fi",
+  "about": "Lossless at −18 LUFS: no tone change, barely any glue, the limiter only as a safety net.",
+  "profile": "audiophile",
+  "master": {
+    "eq": [],
+    "compressor": {
+      "thresholdDB": -18,
+      "ratio": 1.2,
+      "kneeDB": 6,
+      "attackMS": 30,
+      "releaseMS": 250,
+      "makeupDB": 0
+    },
+    "driveDB": 0,
+    "limiter": {
+      "ceilingDBTP": -0.5,
+      "releaseMS": 200
+    }
+  }
+}

@@ -24,8 +24,20 @@ public struct MixPlan: Codable, Sendable {
     public var after: Loudness
     public var codecCheck: CodecCheck?
     public var album: AlbumTone?
+    /// Phase 4: the auto-mix's own settings, kept once you tune by hand, so
+    /// you can go back to them. nil until the first change.
+    public var autoSettings: MixSettings?
+    /// Phase 4: the controls you changed by hand ("vocals.eq", "master.limiter").
+    public var editedControls: [String]?
 
     public static let fileName = "mix.json"
+
+    /// A mix started by hand: every processor off, faders at 0 dB.
+    public static func byHand(analysisKey: String, profile: LoudnessProfile, before: Loudness) -> MixPlan {
+        var s = MixSettings()
+        s.master.limiter = .init(ceilingDBTP: profile.truePeakDBTP)
+        return MixPlan(analysisKey: analysisKey, profile: profile, settings: s, decisions: [], before: before, after: before)
+    }
 
     public struct CodecCheck: Codable, Sendable {
         public var excerptStartS: Double

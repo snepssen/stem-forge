@@ -1,0 +1,11 @@
+{
+  "format": "stem-forge-profile",
+  "id": "club",
+  "name": "Club",
+  "integrated_lufs": -8.0,
+  "true_peak_dbtp": -0.5,
+  "codecs": [
+    "mp3_320"
+  ],
+  "about": "For DJ sets and club systems, where tracks are played without normalisation next to other loud masters: about −8 LUFS. That needs heavy limiting, which the log reports. Checked against a 320 kbit/s MP3, the usual download format for DJs."
+}

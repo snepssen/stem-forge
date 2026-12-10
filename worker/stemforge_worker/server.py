@@ -144,6 +144,13 @@ def m_measure_audio(p, ctx):
     return measure.measure_file(p["path"], p.get("ffmpeg"), bool(p.get("codec")), p.get("codecs"))
 
 
+def m_codec_roundtrip(p, ctx):
+    """Phase 4: a rendered master through one codec and back, aligned.
+    params: path, out, codec (aac_128 | opus_160 | mp3_320), ffmpeg"""
+    from . import measure
+    return measure.codec_roundtrip(p["path"], p["out"], p["codec"], p["ffmpeg"])
+
+
 def m_analyze_wav(p, ctx):
     from . import wavio
     import numpy as np
@@ -160,7 +167,7 @@ def m_analyze_wav(p, ctx):
 METHODS = {"hello": m_hello, "list_models": m_list_models, "runtime_info": m_runtime_info, "import_models": m_import_models,
            "download_model": m_download_model, "check_updates": m_check_updates, "devices": m_devices, "build_project": m_build_project,
            "analyze_project": m_analyze_project, "analyze_wav": m_analyze_wav,
-           "measure_audio": m_measure_audio}
+           "measure_audio": m_measure_audio, "codec_roundtrip": m_codec_roundtrip}
 
 
 class Ctx:
