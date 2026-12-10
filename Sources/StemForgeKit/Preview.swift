@@ -275,3 +275,54 @@ public enum CodecPreview {
                       truePeakDBTP: r["true_peak_dbtp"] as? Double, integratedLUFS: r["lufs_integrated"] as? Double)
     }
 }
+
+/// The response of EQ bands, for drawing them: the core's RBJ biquads,
+/// evaluated on the unit circle.
+public enum EQCurve {
+    static func coefficients(_ e: MixSettings.EQ, fs: Double) -> (b: [Double], a: [Double])? {
+        let f = min(max(e.hz, 1), fs * 0.49), q = max(e.q, 0.05)
+        let w0 = 2 * Double.pi * f / fs, cw = cos(w0), sw = sin(w0), alpha = sw / (2 * q)
+        let A = pow(10, e.gainDB / 40)
+        var b: [Double], a: [Double]
+        switch e.type {
+        case "peak":
+            b = [1 + alpha * A, -2 * cw, 1 - alpha * A]; a = [1 + alpha / A, -2 * cw, 1 - alpha / A]
+        case "low_shelf":
+            let s = 2 * A.squareRoot() * alpha
+            b = [A * ((A + 1) - (A - 1) * cw + s), 2 * A * ((A - 1) - (A + 1) * cw), A * ((A + 1) - (A - 1) * cw - s)]
+            a = [(A + 1) + (A - 1) * cw + s, -2 * ((A - 1) + (A + 1) * cw), (A + 1) + (A - 1) * cw - s]
+        case "high_shelf":
+            let s = 2 * A.squareRoot() * alpha
+            b = [A * ((A + 1) + (A - 1) * cw + s), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - s)]
+            a = [(A + 1) - (A - 1) * cw + s, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - s]
+        case "high_pass":
+            b = [(1 + cw) / 2, -(1 + cw), (1 + cw) / 2]; a = [1 + alpha, -2 * cw, 1 - alpha]
+        case "low_pass":
+            b = [(1 - cw) / 2, 1 - cw, (1 - cw) / 2]; a = [1 + alpha, -2 * cw, 1 - alpha]
+        default:
+            return nil
+        }
+        return (b.map { $0 / a[0] }, a.map { $0 / a[0] })
+    }
+
+    /// dB at each frequency, all bands together.
+    public static func response(_ bands: [MixSettings.EQ], fs: Double, at hz: [Double]) -> [Double] {
+        let cs = bands.compactMap { coefficients($0, fs: fs) }
+        return hz.map { f in
+            let w = 2 * Double.pi * f / fs
+            var db = 0.0
+            for (b, a) in cs {
+                // |b0 + b1 e^-jw + b2 e^-2jw| / |1 + a1 e^-jw + a2 e^-2jw|
+                let nr = b[0] + b[1] * cos(w) + b[2] * cos(2 * w), ni = -(b[1] * sin(w) + b[2] * sin(2 * w))
+                let dr = a[0] + a[1] * cos(w) + a[2] * cos(2 * w), di = -(a[1] * sin(w) + a[2] * sin(2 * w))
+                db += 10 * log10(max(nr * nr + ni * ni, 1e-30) / max(dr * dr + di * di, 1e-30))
+            }
+            return db
+        }
+    }
+
+    /// Log-spaced frequencies from 20 Hz to 20 kHz.
+    public static func frequencies(_ n: Int) -> [Double] {
+        (0..<n).map { 20 * pow(1000, Double($0) / Double(n - 1)) }
+    }
+}

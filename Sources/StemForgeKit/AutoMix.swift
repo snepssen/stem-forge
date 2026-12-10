@@ -617,7 +617,7 @@ public enum AutoMix {
 extension Project {
     public var mixURL: URL { folder.appendingPathComponent(MixPlan.fileName) }
 
-    func save(mix: MixPlan) throws {
+    public func save(mix: MixPlan) throws {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try enc.encode(mix).write(to: mixURL, options: .atomic)

@@ -3,8 +3,9 @@ import StemForgeKit
 
 // Stem Forge: bring a song in (a mix to separate, or Suno's stems), get
 // cleaned-up stems plus a residual (Phase 1), see everything the analysis
-// measured (Phase 2), and auto-mix it for bad playback with every decision
-// explained (Phase 3).
+// measured (Phase 2), auto-mix it for bad playback with every decision
+// explained (Phase 3), and tune it by ear on the desk with a matched A/B,
+// playback simulations and a codec preview (Phase 4).
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
@@ -66,7 +67,7 @@ struct ContentView: View {
                     } label: {
                         Label("Auto-Mix", systemImage: "wand.and.stars")
                     } primaryAction: {
-                        model.autoMix()
+                        model.confirmAutoMix()
                     }
                     .disabled(!model.canAutoMix)
                     .help("Mix and master this song for \(model.profile.name), every decision explained (the menu picks the target)")
@@ -319,6 +320,7 @@ struct StemForgeApp: App {
         WindowGroup {
             ContentView().environmentObject(model)
         }
+        .defaultSize(width: 1320, height: 860)
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -329,7 +331,7 @@ struct StemForgeApp: App {
                 Button("Analyse Again") { model.analyze(force: true) }
                     .disabled(model.project == nil || { if case .running = model.analysisState { return true }; return false }())
                 Divider()
-                Button("Auto-Mix") { model.autoMix() }.keyboardShortcut("m", modifiers: [.command, .shift])
+                Button("Auto-Mix") { model.confirmAutoMix() }.keyboardShortcut("m", modifiers: [.command, .shift])
                     .disabled(!model.canAutoMix)
                 Button("Auto-Mix Album…") { model.autoMixAlbum() }
                     .disabled({ if case .running = model.mixState { return true }; return false }())
@@ -338,6 +340,20 @@ struct StemForgeApp: App {
                 Button("Stems") { model.projectTab = .stems }.keyboardShortcut("1")
                 Button("Analysis") { model.projectTab = .analysis }.keyboardShortcut("2")
                 Button("Mix") { model.projectTab = .mix }.keyboardShortcut("3")
+                Divider()
+                Button("Listen to Processed") { model.setListen(.processed) }.keyboardShortcut("1", modifiers: [.command, .option])
+                    .disabled(model.mix == nil)
+                Button("Listen to Original") { model.setListen(.original) }.keyboardShortcut("2", modifiers: [.command, .option])
+                    .disabled(model.mix == nil)
+                Button("Listen Through the Codec") { model.setListen(.codec) }.keyboardShortcut("3", modifiers: [.command, .option])
+                    .disabled(model.mix == nil)
+                Button("Switch A/B") { model.toggleAB() }.keyboardShortcut("b", modifiers: [.command, .option])
+                    .disabled(model.mix == nil)
+                Menu("Playback Simulation") {
+                    ForEach(MonitorSim.all) { s in
+                        Button(s.name) { model.setSim(s.id) }
+                    }
+                }
                 Divider()
             }
         }

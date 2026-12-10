@@ -48,6 +48,13 @@ public struct MixSettings: Codable, Sendable, Equatable {
         public var attackMS: Double
         public var releaseMS: Double
         public var note: String?
+
+        public init(shape: String, hz: Double = 1000, q: Double = 1, key: String? = nil, keyHz: Double = 0, keyQ: Double = 1,
+                    thresholdDB: Double, ratio: Double, maxCutDB: Double, attackMS: Double, releaseMS: Double, note: String? = nil) {
+            self.shape = shape; self.hz = hz; self.q = q; self.key = key; self.keyHz = keyHz; self.keyQ = keyQ
+            self.thresholdDB = thresholdDB; self.ratio = ratio; self.maxCutDB = maxCutDB
+            self.attackMS = attackMS; self.releaseMS = releaseMS; self.note = note
+        }
     }
 
     public struct Compressor: Codable, Sendable, Equatable {
@@ -57,6 +64,11 @@ public struct MixSettings: Codable, Sendable, Equatable {
         public var attackMS: Double
         public var releaseMS: Double
         public var makeupDB: Double = 0
+
+        public init(thresholdDB: Double, ratio: Double, kneeDB: Double = 6, attackMS: Double, releaseMS: Double, makeupDB: Double = 0) {
+            self.thresholdDB = thresholdDB; self.ratio = ratio; self.kneeDB = kneeDB
+            self.attackMS = attackMS; self.releaseMS = releaseMS; self.makeupDB = makeupDB
+        }
 
         var core: sf_compressor {
             sf_compressor(enabled: 1, threshold_db: thresholdDB, ratio: ratio, knee_db: kneeDB,
@@ -68,12 +80,14 @@ public struct MixSettings: Codable, Sendable, Equatable {
         public var cutoffHz: Double
         public var amount: Double
         public var second: Double = 0.6
+        public init(cutoffHz: Double, amount: Double, second: Double = 0.6) { self.cutoffHz = cutoffHz; self.amount = amount; self.second = second }
     }
 
     public struct Transient: Codable, Sendable, Equatable {
         public var attack: Double
         public var sustain: Double = 0
         public var maxDB: Double
+        public init(attack: Double, sustain: Double = 0, maxDB: Double) { self.attack = attack; self.sustain = sustain; self.maxDB = maxDB }
     }
 
     public struct StemSettings: Codable, Sendable, Equatable {
@@ -92,6 +106,7 @@ public struct MixSettings: Codable, Sendable, Equatable {
     public struct Limiter: Codable, Sendable, Equatable {
         public var ceilingDBTP: Double
         public var releaseMS: Double = 120
+        public init(ceilingDBTP: Double, releaseMS: Double = 120) { self.ceilingDBTP = ceilingDBTP; self.releaseMS = releaseMS }
     }
 
     public struct MasterSettings: Codable, Sendable, Equatable {

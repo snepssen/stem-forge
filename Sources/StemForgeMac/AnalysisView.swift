@@ -600,3 +600,9 @@ struct MaskingPanel: View {
         }
     }
 }
+/// "+1.5 dB", "−3.0 dB", "0.0 dB".
+func dB(_ v: Double?, signed: Bool, _ digits: Int = 1, unit: String = "dB") -> String {
+    guard let v else { return "—" }
+    let s = dB(v, digits, unit: unit)
+    return signed && v > 0.5 * pow(10, -Double(digits)) ? "+" + s : s
+}

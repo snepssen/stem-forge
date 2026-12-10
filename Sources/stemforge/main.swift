@@ -16,6 +16,9 @@ import StemForgeKit
 //                                            the one-button auto-mix: writes mix.json, prints the log
 //   stemforge album <project-folder>… [--profile ID]
 //                                            auto-mix every track against one shared target
+//   stemforge preview-null <project-folder>  the mix as the live preview makes it (device-sized
+//                                            blocks, a playback simulation, matched gain) against
+//                                            the export render: must null within −90 dBFS
 
 let args = Array(CommandLine.arguments.dropFirst())
 func value(_ flag: String) -> String? {
@@ -94,6 +97,23 @@ do {
         let project = try Project(folder: URL(fileURLWithPath: args[1]))
         let r = try project.nullTest()
         print(r)
+        exit(r.passed ? 0 : 1)
+    case "preview-null":
+        guard args.count >= 2 else { fail("usage: stemforge preview-null <project-folder>") }
+        let project = try Project(folder: URL(fileURLWithPath: args[1]))
+        guard let plan = try project.loadMix() else { fail("no mix.json; run stemforge mix first") }
+        let groups = project.file.stems.map(\.group)
+        let m = project.mixer
+        plan.settings.apply(to: m, groups: groups)
+        m.reset()
+        let export = m.renderOffline(frames: m.length)
+        m.setMonitor(MonitorSim.named("phone").core)
+        m.setListen(.processed, gainDB: -2)
+        m.setTap(0)
+        m.reset()
+        let live = m.renderLive(frames: m.length, blocks: [256, 512, 441, 1024, 13])
+        let r = NullTest.compare(export, live.exported)
+        print("  Preview against export (\(plan.profile.name) mix, Phone Speaker simulation, −2 dB matched gain, device-sized blocks): \(r)")
         exit(r.passed ? 0 : 1)
     case "analyze":
         guard args.count >= 2 else { fail("usage: stemforge analyze <project-folder> [--force]") }

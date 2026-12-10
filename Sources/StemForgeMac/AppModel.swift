@@ -108,6 +108,37 @@ enum AnalysisState: Equatable {
 
 enum ProjectTab: String, Hashable { case stems, analysis, mix }
 
+/// What the A/B plays (Phase 4).
+enum ListenSource: String, Hashable { case processed, original, codec }
+
+/// The codec preview: the processed master through a codec and back.
+enum CodecState: Equatable {
+    case none
+    case preparing(String)
+    case ready(codec: String, settings: MixSettings, lufs: Double?, truePeak: Double?, kbps: Double?)
+    case failed(String)
+}
+
+/// The live meters, as the master panel and the mixer show them.
+struct MeterReading: Equatable {
+    var momentary: Double?
+    var shortTerm: Double?
+    var integrated: Double?
+    var truePeak: Double?
+    var maxTruePeak: Double?
+    var correlation: Double?
+    var glueGR = 0.0
+    var limiterGR = 0.0
+    var stemPeaks: [String: Double] = [:]     // dBFS after the fader, with a falling hold
+}
+
+/// A request from the decision log to show a control.
+struct RevealRequest: Equatable {
+    var target: String
+    var section: String
+    var id = UUID()
+}
+
 enum MixState: Equatable {
     case none
     case running(stage: String, fraction: Double)
@@ -126,13 +157,22 @@ enum Phase: Equatable {
 final class AppModel: ObservableObject {
     @Published var phase: Phase = .empty
     @Published var log: [String] = []
-    @Published var project: Project?
+    @Published var project: Project? { didSet { if project !== oldValue { projectChanged() } } }
     @Published var analysis: Analysis?
     @Published var analysisState: AnalysisState = .none
     @Published var projectTab: ProjectTab = .stems
     @Published var mix: MixPlan?
     @Published var mixState: MixState = .none
-    @Published var listenProcessed = true         // A/B: the auto-mix, or the stems as they came
+    @Published var listen: ListenSource = .processed   // A/B: the mix, the stems as they came, or the mix through a codec
+    @Published var codec: CodecState = .none
+    @Published var soloed: Set<String> = []
+    @Published var deskSelection: String? = "master" { didSet { updateTap() } }   // a stem group or "master"
+    @Published var meterReading = MeterReading()
+    @Published var spectrumPre: [Float] = []
+    @Published var spectrumPost: [Float] = []
+    @Published var measuring = false
+    @Published var reveal: RevealRequest?
+    @Published var overview: [Float] = []
     @Published var profiles: [LoudnessProfile] = LoudnessProfile.all()
     @Published var models: [ModelInfo] = []
     @Published var modelsBusy: String?
@@ -165,11 +205,24 @@ final class AppModel: ObservableObject {
     @AppStorage("checkUpdatesAtStart") var checkUpdatesAtStart = true
     @AppStorage("updateURL") var updateURL = AppPaths.defaultUpdateURL
     @AppStorage("profile") var profileID = "youtube"
+    @AppStorage("monitorSim") var simID = "flat"
+    @AppStorage("codecPreview") var codecID = "aac_128"
+    @AppStorage("holdTarget") var holdTarget = true
+
+    // the desk's working state (Desk.swift)
+    weak var undoManager: UndoManager?
+    var lastUndo: (key: String, at: Date)?
+    var editGeneration = 0
+    var measureTask: Task<Void, Never>?
+    var fastRender: FastRender?
+    let analyzer = SpectrumAnalyzer(size: 4096)
+    var tapPre = [Float](repeating: 0, count: 4096)
+    var tapPost = [Float](repeating: 0, count: 4096)
 
     var profile: LoudnessProfile { profiles.first { $0.id == profileID } ?? profiles.first! }
 
     private var worker: WorkerClient?
-    private var live: LiveOutput?
+    var live: LiveOutput?
     private var timer: Timer?
 
     struct AlertItem: Identifiable {
@@ -183,7 +236,7 @@ final class AppModel: ObservableObject {
 
     // MARK: Worker
 
-    nonisolated private func withWorker<T: Sendable>(_ body: @escaping @Sendable (WorkerClient) throws -> T) async throws -> T {
+    nonisolated func withWorker<T: Sendable>(_ body: @escaping @Sendable (WorkerClient) throws -> T) async throws -> T {
         let w: WorkerClient = try await MainActor.run {
             if let w = self.worker, w.isAlive { return w }
             let (py, script) = try WorkerClient.locate()
@@ -595,7 +648,7 @@ final class AppModel: ObservableObject {
         guard let p = project else { return }
         mix = try? p.loadMix()
         mixState = mix == nil ? .none : .ready
-        listenProcessed = mix != nil
+        if listen == .codec { listen = .processed }
         applyListening()
     }
 
@@ -627,7 +680,7 @@ final class AppModel: ObservableObject {
                 guard project === p else { return }
                 mix = plan
                 mixState = .ready
-                listenProcessed = true
+                if listen == .codec { listen = .processed }
                 projectTab = .mix
                 applyListening()
                 if wasPlaying { play() }
@@ -681,18 +734,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The loudness the A/B levels to: whichever side is louder is turned
-    /// down to the other, so louder never wins by being louder.
-    var matchGainDB: (processed: Double, original: Double) {
-        guard let m = mix, let after = m.after.integratedLUFS, let before = m.before.integratedLUFS else { return (0, 0) }
-        return (min(0, before - after), min(0, after - before))
-    }
-
-    func setListening(processed: Bool) {
-        listenProcessed = processed
-        applyListening()
-    }
-
     private var cancelled = false
 
     func cancel() {
@@ -723,7 +764,7 @@ final class AppModel: ObservableObject {
             try out.start()
             live = out
             playing = true
-            timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.tick() }
             }
         } catch {
@@ -742,6 +783,7 @@ final class AppModel: ObservableObject {
     private func tick() {
         guard let p = project, p.mixer.length > 0 else { return }
         playhead = Double(p.mixer.playhead) / Double(p.mixer.length)
+        pollMeters()
         if p.mixer.playhead >= p.mixer.length { stop(); playhead = 0 }
     }
 
@@ -758,20 +800,6 @@ final class AppModel: ObservableObject {
     }
 
     private func applyMutes() { applyListening() }
-
-    /// Processed (the auto-mix) or Original (every processor bypassed), with
-    /// the mutes, loudness-matched.
-    func applyListening() {
-        guard let p = project else { return }
-        var settings = mix?.settings ?? MixSettings()
-        for g in muted { settings.stems[g, default: .init()].mute = true }
-        settings.apply(to: p.mixer, groups: p.file.stems.map(\.group))
-        if listenProcessed, mix != nil {
-            p.mixer.setListen(.processed, gainDB: matchGainDB.processed)
-        } else {
-            p.mixer.setListen(.original, gainDB: mix == nil ? 0 : matchGainDB.original)
-        }
-    }
 
     func revealProject() {
         if let p = project { NSWorkspace.shared.activateFileViewerSelecting([p.folder]) }
