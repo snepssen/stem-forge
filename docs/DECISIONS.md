@@ -408,7 +408,11 @@ or a check only on click).
   list from the address in Settings. Nothing is sent but the request; the
   User-Agent is just "StemForge". The address is empty until Stem Forge has a
   public home (for example the repository's `models.json`), and with no
-  address nothing is fetched. *Check Now* in the Components window does the
+  address nothing is fetched. *2026-12-10:* the project has a home. With
+  the user's OK the default is now
+  `https://snepssen.github.io/stem-forge/model-list.json`, which the Pages
+  workflow publishes from the worker's own `models.json`. A list with the
+  same revision as the app's changes nothing. *Check Now* in the Components window does the
   same on demand. It never downloads a model: that still takes Download or
   Update, with the URL, size and licence shown first.
 - **What is accepted:** the list must be schema 1 with a higher `revision`

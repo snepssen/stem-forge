@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stem Forge</title>
+<meta name="description" content="A local-first desktop app that splits a Suno song into stems and mixes and masters it for car speakers, phones, laptops and YouTube.">
+<style>
+  :root {
+    --bg: #fbfbfd; --fg: #1d1d1f; --muted: #6e6e73; --card: #fff; --line: #e3e3e8;
+    --accent: #c2410c; --accent-soft: #fff1e8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111113; --fg: #f2f2f4; --muted: #a1a1a8; --card: #1b1b1f; --line: #2c2c33;
+            --accent: #fb923c; --accent-soft: #2a1a10; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 56px 24px 72px; }
+  header { text-align: center; margin-bottom: 40px; }
+  .wip { display: inline-block; font-size: 13px; font-weight: 600; letter-spacing: .02em;
+         color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 4px 12px; }
+  h1 { font-size: clamp(40px, 7vw, 64px); line-height: 1.05; margin: 18px 0 12px; letter-spacing: -.02em; }
+  .lede { font-size: clamp(18px, 2.4vw, 22px); color: var(--muted); max-width: 720px; margin: 0 auto; }
+  .actions { margin-top: 26px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 10px 20px; border-radius: 10px; text-decoration: none; font-weight: 600; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.secondary { border: 1px solid var(--line); color: var(--fg); background: var(--card); }
+  figure { margin: 8px 0 56px; }
+  figure img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line);
+               box-shadow: 0 20px 50px rgba(0,0,0,.18); }
+  figcaption { text-align: center; color: var(--muted); font-size: 14px; margin-top: 12px; }
+  h2 { font-size: 28px; letter-spacing: -.01em; margin: 56px 0 18px; }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .step b { display: block; margin-bottom: 6px; }
+  .step .n { color: var(--accent); font-weight: 700; margin-right: 6px; }
+  .step p { margin: 0; color: var(--muted); font-size: 15px; }
+  ul.promises { padding-left: 20px; }
+  ul.promises li { margin: 6px 0; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto;
+        font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .status { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .status div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 15px; }
+  .status strong { display: block; }
+  .done { color: #16a34a; } .next { color: var(--accent); }
+  footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="wip">Work in progress · temporary page</span>
+    <h1>Stem Forge</h1>
+    <p class="lede">Takes a finished Suno song, splits it into stems, works out how they fight each other,
+      and mixes and masters it for the speakers people actually use: cars, phones, laptops, Bluetooth boxes and YouTube.</p>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/snepssen/stem-forge">Source on GitHub</a>
+      <a class="btn secondary" href="https://github.com/snepssen/stem-forge/blob/main/docs/DECISIONS.md">Design decisions</a>
+    </div>
+  </header>
+
+  <figure>
+    <img src="img/desk.jpg" width="1400" height="845" alt="The Stem Forge mixing desk on macOS: transport and A/B switch, the song's waveform with its sections, a mixer with one strip per stem, the list of mixing decisions, and an EQ drawn over the live spectrum.">
+    <figcaption>The tuning desk on macOS. A proper tour with screenshots comes when the Linux version is done.</figcaption>
+  </figure>
+
+  <h2>What it does</h2>
+  <div class="steps">
+    <div class="step"><b><span class="n">1</span>Stems</b><p>Separates a mix with open models you choose and install, or takes Suno's own stems. Cleans up bleed and keeps what no stem holds as a residual, so the stems still sum to the original.</p></div>
+    <div class="step"><b><span class="n">2</span>Analysis</b><p>Loudness, spectrum, dynamics, the song's sections, kicks, vocal range, and where the stems mask each other. All of it measured on this song, never matched to another.</p></div>
+    <div class="step"><b><span class="n">3</span>Auto-mix</b><p>One button mixes and masters for a target (YouTube, streaming, car, MP3, audiophile, club), and explains every decision in plain words.</p></div>
+    <div class="step"><b><span class="n">4</span>Tune by ear</b><p>A/B against the original at matched loudness, listen as a phone or a car would play it, hear the codec's damage, and change any control the auto-mix set.</p></div>
+    <div class="step"><b><span class="n">5</span>Export</b><p>A 24-bit master, the processed stems, a YouTube-ready file with a report of what the encoders will do, and a project file that renders the same bytes again.</p></div>
+  </div>
+
+  <h2>Promises</h2>
+  <ul class="promises">
+    <li><strong>Local-first.</strong> No account, no cloud, no telemetry, no analytics, no crash reporting, no app updater.</li>
+    <li><strong>The network, only when you know.</strong> A model download you start, checked against pinned checksums, and a check for a newer model list at start that you can turn off.</li>
+    <li><strong>Your originals are never modified.</strong></li>
+    <li><strong>Deterministic.</strong> The same song and settings give the same files, bit for bit.</li>
+    <li><strong>Open.</strong> MIT licensed. The audio processing is written from scratch; ffmpeg is only ever your own copy, run as a separate program.</li>
+  </ul>
+
+  <h2>Status</h2>
+  <div class="status">
+    <div><strong class="done">macOS: complete</strong>Every part of the plan is built and tested: separation, analysis, auto-mix, the desk, export.</div>
+    <div><strong class="next">Linux: in progress</strong>The engine, command-line tool and tests already run; the GTK window is catching up.</div>
+    <div><strong>No downloads yet</strong>Build it from source for now; releases come later.</div>
+  </div>
+
+  <h2>Build from source (macOS)</h2>
+<pre>git clone https://github.com/snepssen/stem-forge.git
+cd stem-forge
+scripts/setup-worker.sh        # the worker's pinned Python environment
+scripts/build-mac.sh           # build/Stem Forge.app
+swift test                     # core and pipeline tests</pre>
+  <p>Separation models are not included: the app's Components window lists them with their licences and downloads the ones you choose.</p>
+
+  <footer>
+    Stem Forge is MIT licensed · <a href="https://github.com/snepssen/stem-forge">github.com/snepssen/stem-forge</a> ·
+    this page loads nothing from anywhere else and sets no cookies.
+  </footer>
+</main>
+</body>
+</html>

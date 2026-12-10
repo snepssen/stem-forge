@@ -16,9 +16,10 @@ public enum AppPaths {
         models.deletingLastPathComponent().appendingPathComponent("model-list.json")
     }
 
-    /// Where the published model list lives. Empty until Stem Forge has a
-    /// public home; the user can set it in Settings.
-    public static let defaultUpdateURL = ""
+    /// Where the published model list lives (the project's GitHub Pages
+    /// site publishes the worker's models.json there); the user can change
+    /// it in Settings or turn the check off.
+    public static let defaultUpdateURL = "https://snepssen.github.io/stem-forge/model-list.json"
 
     static var support: URL {
         #if os(macOS)

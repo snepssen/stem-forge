@@ -1,0 +1,37 @@
+# Publishes the site (site/) to GitHub Pages, with the model list the app's
+# update check reads (D15), taken from the worker's own models.json so the
+# published list is always the one in the code.
+name: Pages
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "worker/stemforge_worker/models.json", "docs/img/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/img
+          cp site/index.html _site/
+          cp docs/img/desk-vocals.jpg _site/img/desk.jpg
+          python3 -c "import json,sys; d=json.load(open('worker/stemforge_worker/models.json')); assert d['schema']==1; print('model list revision', d['revision'])"
+          cp worker/stemforge_worker/models.json _site/model-list.json
+          touch _site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
