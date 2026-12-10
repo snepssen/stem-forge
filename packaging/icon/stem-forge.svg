@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Stem Forge: one song in, six stems out, in the app's stem colours. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#23271F"/><stop offset="1" stop-color="#121410"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity=".08"/>
+  <g fill="none" stroke-linecap="round" stroke-width="44">
+  <path d="M400 477 C600 477 590 272 790 272" stroke="#FF6FAE"/>
+  <path d="M400 491 C600 491 590 368 790 368" stroke="#B58CFF"/>
+  <path d="M400 505 C600 505 590 464 790 464" stroke="#FF9F45"/>
+  <path d="M400 519 C600 519 590 560 790 560" stroke="#5AA2FF"/>
+  <path d="M400 533 C600 533 590 656 790 656" stroke="#5FD07A"/>
+  <path d="M400 547 C600 547 590 752 790 752" stroke="#8E978F"/>
+  </g>
+  <path d="M234 512 H420" stroke="#C8E35A" stroke-width="104" stroke-linecap="round"/>
+</svg>

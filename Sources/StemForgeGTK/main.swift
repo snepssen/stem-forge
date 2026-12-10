@@ -30,7 +30,16 @@ ui.autoTab = value("--tab")
 
 let app = adw_application_new("net.snepssen.StemForge", G_APPLICATION_NON_UNIQUE)!
 ui.app = app
-let activate: Handler2 = { a, _ in buildWindow(UnsafeMutablePointer<AdwApplication>(OpaquePointer(a!))) }
+let activate: Handler2 = { a, _ in
+    // The icon ships in the tarball (share/icons beside bin/), so the window
+    // finds it wherever the folder is and whether or not the menu entry exists.
+    if let exe = Bundle.main.executableURL?.resolvingSymlinksInPath(), let display = gdk_display_get_default() {
+        let icons = exe.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("share/icons").path
+        gtk_icon_theme_add_search_path(gtk_icon_theme_get_for_display(display), icons)
+    }
+    gtk_window_set_default_icon_name("net.snepssen.StemForge")
+    buildWindow(UnsafeMutablePointer<AdwApplication>(OpaquePointer(a!)))
+}
 g_signal_connect_data(UnsafeMutableRawPointer(app), "activate", unsafeBitCast(activate, to: GCallback.self), nil, nil,
                       GConnectFlags(rawValue: 0))
 // GTK must not see our own flags.
