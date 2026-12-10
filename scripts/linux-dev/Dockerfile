@@ -17,5 +17,5 @@ RUN python3 -m venv /opt/worker/.venv \
 # web page, so the GTK app can be seen and driven from a Mac's browser
 # (scripts/linux-dev/run-gtk.sh). Fonts and icons so it looks as on a desktop.
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
-      libgtk-4-bin adwaita-icon-theme fonts-cantarell fonts-dejavu-core ffmpeg \
+      libgtk-4-bin adwaita-icon-theme librsvg2-common fonts-cantarell fonts-dejavu-core ffmpeg \
     && rm -rf /var/lib/apt/lists/*

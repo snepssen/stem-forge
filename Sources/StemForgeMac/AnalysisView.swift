@@ -11,11 +11,6 @@ let stemColor: [String: Color] = [
 ]
 
 func timeText(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s.rounded(.down)) % 60) }
-func dB(_ v: Double?, _ digits: Int = 1, unit: String = "dB") -> String {
-    guard let v else { return "—" }
-    return String(format: "%.\(digits)f \(unit)", v).replacingOccurrences(of: "-", with: "−")
-}
-func pct(_ v: Double?) -> String { v.map { String(format: "%.0f %%", $0) } ?? "—" }
 
 struct AnalysisView: View {
     @EnvironmentObject var model: AppModel
@@ -599,10 +594,4 @@ struct MaskingPanel: View {
             .padding(4)
         }
     }
-}
-/// "+1.5 dB", "−3.0 dB", "0.0 dB".
-func dB(_ v: Double?, signed: Bool, _ digits: Int = 1, unit: String = "dB") -> String {
-    guard let v else { return "—" }
-    let s = dB(v, digits, unit: unit)
-    return signed && v > 0.5 * pow(10, -Double(digits)) ? "+" + s : s
 }
