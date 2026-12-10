@@ -76,5 +76,40 @@ import Testing
             #expect(again.decisions == plan.decisions)
             #expect(try project.loadMix()?.settings == plan.settings)
         }
+
+        // Phase 5: the export (the Car mix is the one saved last, so the
+        // YouTube file is a refit), twice, then rendered again from its file.
+        let plan = try #require(try project.loadMix())
+        let options = ExportOptions(stems: true, youtube: true)
+        let a = try Exporter.export(project: project, plan: plan, to: tmp.appendingPathComponent("A"), options: options)
+        let b = try Exporter.export(project: project, plan: plan, to: tmp.appendingPathComponent("B"), options: options)
+        #expect(a.manifest.outputs.map(\.sha256) == b.manifest.outputs.map(\.sha256))
+        #expect(try Data(contentsOf: a.url) == Data(contentsOf: b.url))
+        let yt = try #require(a.manifest.youtube)
+        #expect(!yt.sameAsMaster)
+        #expect(abs((yt.file.integratedLUFS ?? 0) + 14) <= 0.1 || (yt.file.integratedLUFS ?? 0) < -14)
+        #expect((yt.file.truePeakDBTP ?? 0) <= -0.95)
+        let checks = try Exporter.rerender(a.url, scratch: tmp.appendingPathComponent("C"))
+        #expect(!checks.isEmpty && checks.allSatisfy(\.matches), "\(checks.filter { !$0.matches })")
+
+        // The float stems sum to the master's input: with the master chain
+        // off (only −12 dB of drive), the master is that sum (to the 24-bit
+        // dither, about −138 dBFS). The stems here peak above 0 dBFS, which
+        // is why stems default to float.
+        var flat = plan
+        flat.settings.master = MixSettings.MasterSettings()
+        flat.settings.master.driveDB = -12          // so the 24-bit master can't clip
+        let d = try Exporter.export(project: project, plan: flat, to: tmp.appendingPathComponent("D"), options: ExportOptions(stems: true))
+        let master = try WAV.read(tmp.appendingPathComponent("D").appendingPathComponent(d.manifest.outputs[0].file))
+        var sum = StereoBuffer(left: .init(repeating: 0, count: master.frames), right: .init(repeating: 0, count: master.frames), sampleRate: 48000)
+        for o in d.manifest.outputs where o.kind == "stem" {
+            let s = try WAV.read(tmp.appendingPathComponent("D").appendingPathComponent(o.file))
+            for k in 0..<s.frames { sum.left[k] += s.left[k]; sum.right[k] += s.right[k] }
+        }
+        let g = Float(pow(10, -12.0 / 20))
+        sum = StereoBuffer(left: sum.left.map { $0 * g }, right: sum.right.map { $0 * g }, sampleRate: 48000)
+        let stemSum = NullTest.compare(master, sum, thresholdDBFS: -120)
+        #expect(stemSum.passed, "\(stemSum)")
+        #expect(d.manifest.outputs.contains { $0.kind == "stem" && ($0.peakDBFS ?? -99) > 0 })
     }
 }

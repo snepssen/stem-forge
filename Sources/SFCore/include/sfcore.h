@@ -250,6 +250,15 @@ void sf_engine_render_export(sf_engine *e, float *out_l, float *out_r, uint32_t 
 void sf_engine_set_capture(sf_engine *e, float *cap_l, float *cap_r, uint64_t capacity);
 uint64_t sf_engine_captured(const sf_engine *e);
 
+/* Phase 5: each stem as it enters the master bus (after its chain, fader
+ * and pan), written by absolute frame position into a host-owned ring of
+ * `capacity` frames (a power of two): frame p lands at p & (capacity-1).
+ * The stems run ahead of the master's output by sf_engine_latency frames,
+ * so a ring of at least (block + latency) frames holds every frame of the
+ * block just rendered. Set it before sf_engine_reset (the reset primes
+ * the first frames); NULL turns it off. */
+void sf_engine_set_stem_ring(sf_engine *e, int32_t stem, float *l, float *r, uint32_t capacity);
+
 void sf_engine_stats(const sf_engine *e, sf_render_stats *out);
 void sf_engine_reset_stats(sf_engine *e);
 
@@ -271,6 +280,12 @@ void sf_measure_loudness(const float *l, const float *r, uint64_t frames, double
  * zero on x * 2^23, then clamp. Writes 3 little-endian bytes per sample,
  * interleaving the two channels. */
 void sf_quantize_s24le_interleaved(const float *l, const float *r, uint64_t frames, uint8_t *out);
+
+/* The same with TPDF dither (two uniform values, ±1 LSB peak) added before
+ * rounding. The noise comes from xorshift64* carried in *state, so a file
+ * written in any number of pieces from the same seed is the same bytes. */
+#define SF_DITHER_SEED 0x5354454D464F5247ull   /* "STEMFORG" */
+void sf_quantize_s24le_tpdf(const float *l, const float *r, uint64_t frames, uint8_t *out, uint64_t *state);
 
 #ifdef __cplusplus
 }

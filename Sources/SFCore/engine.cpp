@@ -84,6 +84,8 @@ struct Stem {
     sf::Smoothed gainL, gainR;
     sf::Smoothed orig;            // this stem in the original (raw) mix: 1, or 0 when muted
     double peak = 0;              // after the fader, since the last meter hop
+    float *ringL = nullptr, *ringR = nullptr;   // Phase 5: the stem export
+    uint64_t ringMask = 0;
     Mailbox<sf_stem_params> mail;
 
     inline void source(uint64_t pos, double &l, double &r) const {
@@ -286,7 +288,7 @@ struct sf_engine {
 
 extern "C" {
 
-const char *sf_version(void) { return "sfcore 0.4.0"; }
+const char *sf_version(void) { return "sfcore 0.5.0"; }
 
 void sf_stem_params_default(sf_stem_params *p) {
     std::memset(p, 0, sizeof *p);
@@ -500,6 +502,15 @@ void sf_engine_set_capture(sf_engine *e, float *cap_l, float *cap_r, uint64_t ca
 
 uint64_t sf_engine_captured(const sf_engine *e) { return e->captured; }
 
+void sf_engine_set_stem_ring(sf_engine *e, int32_t stem, float *l, float *r, uint32_t capacity) {
+    if (stem < 0 || stem >= e->stemCount) return;
+    Stem &s = e->stems[stem];
+    const bool ok = l && r && capacity > 0 && (capacity & (capacity - 1)) == 0;
+    s.ringL = ok ? l : nullptr;
+    s.ringR = ok ? r : nullptr;
+    s.ringMask = ok ? capacity - 1 : 0;
+}
+
 // The mix: stems, then the master, into procL/procR. With `live`, also the
 // meters and the spectrum tap (nothing here changes the signal).
 static void processChunk(sf_engine *e, uint32_t n, bool live) {
@@ -548,6 +559,11 @@ static void processChunk(sf_engine *e, uint32_t n, bool live) {
             e->mixL[i] += ol;
             e->mixR[i] += orr;
             if (live) s.peak = std::max(s.peak, std::max(std::fabs(ol), std::fabs(orr)));
+            if (s.ringL) {
+                const uint64_t k = pos & s.ringMask;
+                s.ringL[k] = static_cast<float>(ol);
+                s.ringR[k] = static_cast<float>(orr);
+            }
         }
     }
 
@@ -729,6 +745,31 @@ void sf_quantize_s24le_interleaved(const float *l, const float *r, uint64_t fram
             *out++ = static_cast<uint8_t>((u >> 16) & 0xff);
         }
     }
+}
+
+void sf_quantize_s24le_tpdf(const float *l, const float *r, uint64_t frames, uint8_t *out, uint64_t *state) {
+    uint64_t x = *state ? *state : SF_DITHER_SEED;
+    auto uniform = [&x]() -> double {           // xorshift64*, top 53 bits → [0, 1)
+        x ^= x >> 12; x ^= x << 25; x ^= x >> 27;
+        return static_cast<double>((x * 0x2545F4914F6CDD1Dull) >> 11) * (1.0 / 9007199254740992.0);
+    };
+    auto q = [&](float v) -> int32_t {
+        double d = static_cast<double>(v) * 8388608.0 + (uniform() + uniform() - 1.0);
+        d = d >= 0.0 ? std::floor(d + 0.5) : std::ceil(d - 0.5);
+        if (d > 8388607.0) d = 8388607.0;
+        if (d < -8388608.0) d = -8388608.0;
+        return static_cast<int32_t>(d);
+    };
+    for (uint64_t i = 0; i < frames; ++i) {
+        const int32_t s[2] = {q(l[i]), q(r[i])};
+        for (int c = 0; c < 2; ++c) {
+            const uint32_t u = static_cast<uint32_t>(s[c]);
+            *out++ = static_cast<uint8_t>(u & 0xff);
+            *out++ = static_cast<uint8_t>((u >> 8) & 0xff);
+            *out++ = static_cast<uint8_t>((u >> 16) & 0xff);
+        }
+    }
+    *state = x;
 }
 
 }  // extern "C"

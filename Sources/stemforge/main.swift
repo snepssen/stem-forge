@@ -19,6 +19,12 @@ import StemForgeKit
 //   stemforge preview-null <project-folder>  the mix as the live preview makes it (device-sized
 //                                            blocks, a playback simulation, matched gain) against
 //                                            the export render: must null within −90 dBFS
+//   stemforge export <project-folder> [--out DIR] [--stems] [--stem-format float32|pcm24]
+//                    [--youtube] [--ffmpeg PATH | --no-ffmpeg]
+//                                            master (24-bit), stems, YouTube file + report,
+//                                            and the project file <title>.stemforge.json
+//   stemforge rerender <file.stemforge.json> [--project DIR] [--out DIR]
+//                                            render an export again; every file's SHA-256 must match
 
 let args = Array(CommandLine.arguments.dropFirst())
 func value(_ flag: String) -> String? {
@@ -115,6 +121,47 @@ do {
         let r = NullTest.compare(export, live.exported)
         print("  Preview against export (\(plan.profile.name) mix, Phone Speaker simulation, −2 dB matched gain, device-sized blocks): \(r)")
         exit(r.passed ? 0 : 1)
+    case "export":
+        guard args.count >= 2, !args[1].hasPrefix("--") else { fail("usage: stemforge export <project-folder> [--out DIR] [--stems] [--youtube]") }
+        let project = try Project(folder: URL(fileURLWithPath: args[1]))
+        guard let plan = try project.loadMix() else { fail("no mix.json; run stemforge mix first") }
+        var options = ExportOptions(stems: args.contains("--stems"), youtube: args.contains("--youtube"))
+        if let f = value("--stem-format") {
+            guard ["float32", "pcm24"].contains(f) else { fail("--stem-format is float32 or pcm24") }
+            options.stemFormat = f
+        }
+        let out = value("--out").map { URL(fileURLWithPath: $0) } ?? Exporter.defaultFolder(for: project, in: project.folder.appendingPathComponent("Exports"))
+        let ff = options.youtube ? ffmpegPath() : nil
+        let w = ff != nil ? try worker() : nil
+        let t0 = Date()
+        let (url, man) = try Exporter.export(project: project, plan: plan, to: out, options: options, worker: w, ffmpeg: ff,
+                                             progress: { f, s in bar(f, s) })
+        FileHandle.standardError.write(Data("\n".utf8))
+        print("  Exported to \(out.path) in \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+        for o in man.outputs {
+            let l = o.loudness.map { "  \(String(format: "%.1f", $0.integratedLUFS ?? .nan)) LUFS, \(String(format: "%+.1f", $0.truePeakDBTP ?? .nan)) dBTP" } ?? ""
+            print("  • \(o.file)\(l)\n      sha256 \(o.sha256)")
+        }
+        if let y = man.youtube {
+            for e in y.encodes {
+                print("  • YouTube after \(e.name): \(e.integratedLUFS.map { String(format: "%.1f LUFS", $0) } ?? "—"), \(e.truePeakDBTP.map { String(format: "%+.1f dBTP", $0) } ?? "—")")
+            }
+            if let n = y.note { print("  ! \(n)") }
+        }
+        for f in man.clippedStems { print("  ! \(f) peaks above 0 dBFS and is clipped in 24-bit; export stems as float32 to keep it") }
+        print("  Project file: \(url.lastPathComponent)")
+    case "rerender":
+        guard args.count >= 2 else { fail("usage: stemforge rerender <file.stemforge.json> [--project DIR] [--out DIR]") }
+        let scratch = value("--out").map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("stemforge-rerender-\(ProcessInfo.processInfo.processIdentifier)")
+        let checks = try Exporter.rerender(URL(fileURLWithPath: args[1]), project: value("--project").map { URL(fileURLWithPath: $0) },
+                                           scratch: scratch, progress: { f, s in bar(f, s) })
+        FileHandle.standardError.write(Data("\n".utf8))
+        for c in checks { print("  \(c.matches ? "same" : "DIFFERENT")  \(c.file)") }
+        if value("--out") == nil { try? FileManager.default.removeItem(at: scratch) }
+        let ok = checks.allSatisfy(\.matches)
+        print(ok ? "  Re-render: every file bit-identical — PASS" : "  Re-render: files differ — FAIL")
+        exit(ok ? 0 : 1)
     case "analyze":
         guard args.count >= 2 else { fail("usage: stemforge analyze <project-folder> [--force]") }
         let project = try Project(folder: URL(fileURLWithPath: args[1]))
