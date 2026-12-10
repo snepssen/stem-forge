@@ -690,3 +690,58 @@ or a check only on click).
   SHA-256.
 - **Replacing an export:** exporting into a folder that holds an earlier
   export removes the files that export listed, and nothing else.
+
+## D20. Linux: the tarball, the launcher, and what matches across platforms
+
+- **Packaging is Voice Forge's (D1): a relocatable tarball**,
+  `stem-forge-<version>-linux-<arch>.tar.gz` (44 MB for x86_64), built by
+  `scripts/linux/package.sh` in Docker. On a Mac, x86_64 builds through
+  Rosetta in about a minute. The Swift runtime is linked statically
+  (Apache-2.0), so the command-line tool needs only glibc and libstdc++.
+  The window adds GTK 4, libadwaita and their stack, **never bundled** (D5).
+- **The launcher** (`stem-forge`) runs the window with the system's GTK 4 and
+  libadwaita when `ldd` finds them all. Otherwise it runs the same binary
+  inside GNOME's Flatpak runtime (the newest installed `org.gnome.Platform`,
+  46 or later), with the home folder, Wayland/X11, PulseAudio and the network
+  (for the user's model download and the model-list check, D15). SteamOS
+  takes that path: it has GTK 4 but no libadwaita. Nothing is installed by
+  the launcher; if the runtime is missing it prints the one `flatpak
+  install` line.
+- **ffmpeg inside the runtime:** the runtime has its own `/usr/bin/ffmpeg`,
+  which is not the user's. Inside Flatpak the search skips `/usr` and
+  `/app`, and the launcher puts a shim first on `PATH` that runs the host's
+  ffmpeg through `flatpak-spawn --host`. Components shows the shim's path
+  and the host copy's version and licence.
+- **The worker** needs Python 3.12 (the lockfiles are resolved for it);
+  `scripts/setup-worker.sh` uses uv, which fetches 3.12, or a 3.12 already
+  on the system, and otherwise says so instead of trying another version.
+  uv's Python runs unchanged inside GNOME's runtime.
+- **Desktop entry:** `install-desktop.sh` adds one for this user, pointing
+  at the folder (`--remove` takes it out). The app id
+  `net.snepssen.StemForge` matches its name, so the window gets its icon.
+
+**Cross-platform output (D3 said "observed, not guaranteed"):** the same
+export file (`Now or Later.stemforge.json`, 3:38, YouTube target) re-rendered
+on three machines:
+
+| | Master.wav SHA-256 |
+|---|---|
+| Linux aarch64 (Ubuntu 24.04, glibc 2.39) | `f8af2796…d543` |
+| Linux x86_64 (SteamOS 3.11, glibc 2.44, Steam Deck) | `f8af2796…d543`, the same |
+| macOS arm64 (M1) | differs: **one sample in 20.9 million, by 1 LSB** |
+
+glibc gives the same results on both architectures; Apple's libm most likely differs
+in the last bit of one `pow`/`exp` somewhere, and after the limiter that
+rounds one 24-bit sample the other way (−138 dBFS). Each platform repeats
+its own render bit for bit, so "same project → same bytes" holds per
+platform, and `stemforge rerender` across the Mac/Linux line reports the master and
+the YouTube file as different. Making it exact everywhere means our own `exp`/`log`/`pow` in
+the core; not worth it for one LSB unless you want it.
+
+**Separation on the Steam Deck's CPU** (30 s excerpt of "Now or Later",
+default models, through the launcher and GNOME's runtime): pass 1 (MDX23C)
+169 s, pass 2 (HT-Demucs 6-stem) 16 s, 3 min 20 s in all with the analysis;
+null test −174.6 dBFS. That's 0.18× real time for pass 1, so a 3:38 song
+takes about 20 minutes. The vocals differ from the aarch64 CPU run by
+−129 dB (float32 kernels differ by architecture; the device and platform
+are why the separation cache is per machine).

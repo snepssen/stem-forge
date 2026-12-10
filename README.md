@@ -23,6 +23,7 @@ their licences.
 scripts/setup-worker.sh                      # the worker's pinned Python env (worker/.venv)
 swift test                                   # core + pipeline tests, macOS or Linux
 scripts/build-mac.sh                         # build/Stem Forge.app
+scripts/linux/package.sh x86_64              # build/stem-forge-<version>-linux-x86_64.tar.gz (docs/LINUX.md)
 swift build -c release --product stemforge
 .build/release/stemforge models              # what is installed, with licences
 .build/release/stemforge import-models       # copy pinned models from a UVR5 install

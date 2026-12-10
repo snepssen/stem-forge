@@ -64,7 +64,7 @@
 
   <figure>
     <img src="img/desk.jpg" width="1400" height="845" alt="The Stem Forge mixing desk on macOS: transport and A/B switch, the song's waveform with its sections, a mixer with one strip per stem, the list of mixing decisions, and an EQ drawn over the live spectrum.">
-    <figcaption>The tuning desk on macOS. A proper tour with screenshots comes when the Linux version is done.</figcaption>
+    <figcaption>The tuning desk on macOS. A proper tour with screenshots comes next.</figcaption>
   </figure>
 
   <h2>What it does</h2>
@@ -88,7 +88,7 @@
   <h2>Status</h2>
   <div class="status">
     <div><strong class="done">macOS: complete</strong>Every part of the plan is built and tested: separation, analysis, auto-mix, the desk, export.</div>
-    <div><strong class="next">Linux: in progress</strong>The engine, command-line tool and tests already run; the GTK window is catching up.</div>
+    <div><strong class="done">Linux: working</strong>The GTK window does everything the Mac app does. Tested on the Steam Deck, where it runs on GNOME's Flatpak runtime.</div>
     <div><strong>No downloads yet</strong>Build it from source for now; releases come later.</div>
   </div>
 
@@ -98,6 +98,11 @@ cd stem-forge
 scripts/setup-worker.sh        # the worker's pinned Python environment
 scripts/build-mac.sh           # build/Stem Forge.app
 swift test                     # core and pipeline tests</pre>
+  <h2>Build from source (Linux)</h2>
+<pre>scripts/linux/package.sh x86_64   # in Docker: build/stem-forge-0.1.0-linux-x86_64.tar.gz
+# then, in the unpacked folder:
+scripts/setup-worker.sh           # needs uv or Python 3.12
+./stem-forge                      # system GTK 4 + libadwaita, or GNOME's Flatpak runtime</pre>
   <p>Separation models are not included: the app's Components window lists them with their licences and downloads the ones you choose.</p>
 
   <footer>
