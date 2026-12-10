@@ -11,8 +11,8 @@ is used for two things only: a model download you choose, checked against
 pinned checksums, and a check for a newer model list at start (one request
 to an address you can see in Settings, and you can turn it off; see D15).
 
-**Status: Phase 4 (the preview and tuning desk).** See
-[docs/PHASE4.md](docs/PHASE4.md), [docs/PHASE3.md](docs/PHASE3.md), [docs/PHASE2.md](docs/PHASE2.md) and [docs/PHASE1.md](docs/PHASE1.md) for results, [docs/PHASE0.md](docs/PHASE0.md)
+**Status: Phase 5 (export): every phase of the brief is built.** See
+[docs/PHASE5.md](docs/PHASE5.md), [docs/PHASE4.md](docs/PHASE4.md), [docs/PHASE3.md](docs/PHASE3.md), [docs/PHASE2.md](docs/PHASE2.md) and [docs/PHASE1.md](docs/PHASE1.md) for results, [docs/PHASE0.md](docs/PHASE0.md)
 for the stack spike, [docs/DECISIONS.md](docs/DECISIONS.md) for why things are
 the way they are, and [MODELS.md](MODELS.md) (and the app's Components window) for the separation models and
 their licences.
@@ -29,6 +29,8 @@ swift build -c release --product stemforge
 .build/release/stemforge analyze "Song (Stem Forge)" [--force]      # (re)write analysis.json
 .build/release/stemforge profiles                                    # loudness targets (JSON)
 .build/release/stemforge preview-null "Song (Stem Forge)"           # live preview against export
+.build/release/stemforge export "Song (Stem Forge)" --stems --youtube   # master, stems, YouTube file, project file
+.build/release/stemforge rerender "Song (Stem Forge export)/Song.stemforge.json"   # same bytes again?
 .build/release/stemforge mix "Song (Stem Forge)" --profile youtube  # auto-mix → mix.json, with the reasons
 .build/release/stemforge album "A (Stem Forge)" "B (Stem Forge)" --profile youtube
 ```

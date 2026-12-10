@@ -192,6 +192,9 @@ final class AppModel: ObservableObject {
     @Published var updateState: UpdateState = .idle
     /// Set to ask the main window to open the Components window.
     @Published var wantComponents = false
+    @Published var showExport = false
+    @Published var exportState: ExportState = .idle
+    var exportCancel: CancelFlag?
 
     private func show(_ a: AlertItem) { alert = a }
     private func showInComponents(_ a: AlertItem) { componentsAlert = a }
@@ -208,6 +211,10 @@ final class AppModel: ObservableObject {
     @AppStorage("monitorSim") var simID = "flat"
     @AppStorage("codecPreview") var codecID = "aac_128"
     @AppStorage("holdTarget") var holdTarget = true
+    @AppStorage("exportStems") var exportStems = false
+    @AppStorage("exportStemFormat") var exportStemFormat = "float32"
+    @AppStorage("exportYouTube") var exportYouTube = true
+    @AppStorage("exportParent") var exportParent = ""      // empty: next to the project folder
 
     // the desk's working state (Desk.swift)
     weak var undoManager: UndoManager?
@@ -482,8 +489,9 @@ final class AppModel: ObservableObject {
     func openProject() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.message = "Choose a “(Stem Forge)” project folder."
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.json]
+        panel.message = "Choose a “(Stem Forge)” project folder, or an export’s .stemforge.json file."
         panel.prompt = "Open"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         openProject(at: url)
@@ -498,6 +506,7 @@ final class AppModel: ObservableObject {
     }
 
     func openProject(at url: URL) {
+        if url.lastPathComponent.hasSuffix(".\(ExportManifest.fileExtension)") { openExport(url); return }
         do {
             let p = try Project(folder: url)
             stop()

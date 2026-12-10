@@ -75,6 +75,9 @@ struct ContentView: View {
                         model.togglePlay()
                     }
                     .keyboardShortcut(.space, modifiers: [])
+                    Button("Export", systemImage: "square.and.arrow.up") { model.beginExport() }
+                        .disabled(!model.canExport)
+                        .help("Export the master (24-bit WAV), stems, a YouTube-ready file and the project file")
                     Button("Show in Finder", systemImage: "folder") { model.revealProject() }
                 }
             }
@@ -99,6 +102,7 @@ struct ContentView: View {
         .sheet(item: Binding(get: { model.pendingStems.map(PendingStems.init) }, set: { model.pendingStems = $0?.url })) { p in
             StemsSheet(folder: p.url)
         }
+        .sheet(isPresented: $model.showExport) { ExportSheet().environmentObject(model) }
         .alert(item: $model.alert) { a in AlertItemView.make(a) }
         .onAppear { model.refreshModels(atLaunch: true); model.openFromArguments(); model.buildFromArguments() }
         .onChange(of: model.wantComponents) { _, want in
@@ -327,6 +331,9 @@ struct StemForgeApp: App {
                 Button("Separate a Song…") { model.openSong() }.keyboardShortcut("o")
                 Button("Use Suno Stems…") { model.openStems() }.keyboardShortcut("o", modifiers: [.command, .shift])
                 Button("Open Project…") { model.openProject() }
+                Divider()
+                Button("Export…") { model.beginExport() }.keyboardShortcut("e")
+                    .disabled(!model.canExport)
                 Divider()
                 Button("Analyse Again") { model.analyze(force: true) }
                     .disabled(model.project == nil || { if case .running = model.analysisState { return true }; return false }())

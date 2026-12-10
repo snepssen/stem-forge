@@ -622,3 +622,67 @@ or a check only on click).
   the whole mix.
 - **Mix by Hand** starts from a neutral mix (no auto-mix decisions) with
   the chosen target.
+
+## D19. Export (Phase 5)
+
+- **One pass of the export path.** The master and the stems come from one
+  pass of `sf_engine_render_export` from frame 0, so there is no listening
+  section, no chunking and no FastRender. That is the same path the
+  Phase 4 preview-null compares the live preview against. The stems come
+  out of a ring the core fills by absolute frame position (each stem
+  after its chain, fader and pan). They are streamed to disk with the
+  master, so memory holds one master, not every stem.
+- **Master: 24-bit PCM at the song's own rate, with TPDF dither** (±1 LSB,
+  two uniform values). The noise comes from a seeded xorshift64*, so the
+  dither is deterministic. A file written in any number of pieces is the
+  same bytes, and an export renders again identically. There is no
+  resampling: Suno's 48 kHz stays 48 kHz. Dither at 24 bits is about
+  −141 dBFS, inaudible either way; it is there so that quiet fades don't
+  turn into quantisation patterns.
+- **Stems: 32-bit float by default.** Before the master, a stem can go
+  over 0 dBFS. On the synthetic test the stems peak at +9.8 dBFS, and
+  24-bit would clip them. Float never clips, and the stems sum to the
+  master's input (a test checks the sum against the master, with the
+  master chain off, to −120 dBFS). 24-bit stems are an option. Every
+  stem's peak is recorded, and a 24-bit stem that clips is reported.
+  Muted stems are left out.
+- **The YouTube-ready file** is "the same master" in the sense of the
+  same mix. When the mix already targets −14 LUFS / −1 dBTP, it is a copy
+  of the master. Otherwise only the master's drive and ceiling change,
+  refitted to −14 LUFS: the fit uses FastRender, and is checked and
+  corrected once on the one-pass render. A Car (−9 LUFS) master would
+  otherwise be turned down 5 dB by YouTube with all its limiting kept.
+- **The report** (`<title> - YouTube report.md`) predicts what YouTube
+  does with the file:
+  - the YouTube file is encoded to AAC 128k and Opus 160k with your
+    ffmpeg (through the worker, as the codec preview is), decoded, and
+    measured (BS.1770 loudness, true peak);
+  - YouTube's normalisation is modelled as "turned down to −14 LUFS,
+    never up".
+
+  The report is the one output not covered by the bit-identical promise,
+  because its figures depend on your ffmpeg's version (which it records).
+  Without ffmpeg, the report says so and leaves the encodes out.
+- **The project file** (`<title>.stemforge.json`) holds:
+  - the app and core versions;
+  - the project folder, both absolute and relative to the export, and
+    its stems with their SHA-256;
+  - how the stems were made (mode, separation settings, the worker's
+    record of models and cleanup);
+  - the whole mix plan (settings, target, decisions, before/after);
+  - the analysis;
+  - the export options and render spec;
+  - every output with its SHA-256 and loudness.
+
+  It is pretty-printed, except the analysis, which sits on one line
+  (3 MB instead of 12). There are no timestamps, so two exports of the
+  same mix are identical files, the project file included.
+- **Reopening:** File > Open Project accepts the project file. It finds
+  the project (next to the export, where it was, or where you point),
+  checks the stems' hashes, and offers to bring back the exported mix
+  (undoable) if the project's mix has changed since. If the core version
+  differs, it says the render may differ. `stemforge rerender` renders an
+  export again from its file and compares every reproducible file's
+  SHA-256.
+- **Replacing an export:** exporting into a folder that holds an earlier
+  export removes the files that export listed, and nothing else.

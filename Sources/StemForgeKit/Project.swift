@@ -33,6 +33,7 @@ public enum AppPaths {
     }
 
     public static var appVersion: String { "0.1.0" }
+    public static var coreVersion: String { String(cString: sf_version()) }
 }
 
 /// How a project is separated. Everything here goes into the project file, so
