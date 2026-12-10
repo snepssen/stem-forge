@@ -13,3 +13,9 @@ RUN python3 -m venv /opt/worker/.venv \
     && /opt/worker/.venv/bin/pip install --no-cache-dir --require-hashes \
          --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple \
          -r /opt/worker/requirements-linux-$(uname -m).lock
+# Development: GTK's Broadway backend (gtk4-broadwayd) draws the window into a
+# web page, so the GTK app can be seen and driven from a Mac's browser
+# (scripts/linux-dev/run-gtk.sh). Fonts and icons so it looks as on a desktop.
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
+      libgtk-4-bin adwaita-icon-theme fonts-cantarell fonts-dejavu-core ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
