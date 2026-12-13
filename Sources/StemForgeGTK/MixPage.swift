@@ -267,7 +267,7 @@ final class TransportBar {
         gtk_spinner_start(typed(spinner))
         append(measuring, spinner, label("Measuring…", ["caption", "dim-label"]))
         let top = hbox(12, [play, time, listen.widget, codec, codecStatus, spacer(), label("Playback", ["dim-label"]), sim])
-        let bottom = hbox(6, [caption, measuring])
+        let bottom = hbox(6, [caption, measuring, spacer()])
         gtk_label_set_xalign(typed(caption), 0)
         widget = vbox(4, [top, bottom])
         gtk_widget_set_margin_start(widget, 12)
@@ -578,6 +578,7 @@ final class Inspector {
     private var meters: [() -> Void] = []
     private var shownFor: String?
     private var openDynamics: Set<String> = []
+    private var toneExpanded = false
 
     init() {
         widget = scrolled(margins(body, 14))
@@ -606,12 +607,85 @@ final class Inspector {
         shownFor = target
         clear(body)
         params = []; sections = [:]; graphs = []; live = []; meters = []
+        if WholeMixTone.available { append(body, tonePanel()) }
         if target == "master" { buildMaster() } else { buildStem(target) }
         _ = after(0) { gtk_adjustment_set_value(self.vadj, keep) }
         if let r = model.pendingReveal, r.target == target {
             model.pendingReveal = nil
             _ = after(150) { self.show(r) }
         }
+    }
+
+    private func tonePanel() -> Widget {
+        let panel = gtk_expander_new("Whole-Mix Tone")!
+        var items: [(String, () -> Void)?] = model.toneDesk.presets.map { preset in
+            (preset.name, { model.selectTone(preset) })
+        }
+        items.append(nil)
+        items.append(("Save Tone Preset…", { [weak self] in
+            self?.namePreset("Save Tone Preset", "Name this tone to use it on other songs.") { name in
+                model.saveTonePreset(name)
+                self?.rebuild()
+            }
+        }))
+        let picker = menuButton(model.toneDesk.selection, items)
+        let wand = button("Compare Tone", ["flat"]) { model.suggestTone(another: model.toneComparison != nil) }
+        tooltip(wand, "Compare a creative suggestion at the same loudness before keeping it.")
+        let explanation = note("")
+        let current = button("Play Current") { model.listenToTone(.current) }
+        let suggestion = button("Play Suggestion") { model.listenToTone(.suggestion) }
+        let cancel = button("Cancel") { model.closeToneComparison() }
+        let keep = button("Keep Current") { model.keepTone(.current) }
+        let adopt = button("Keep Suggestion") { model.keepTone(.suggestion) }
+        tooltip(adopt, "Listen to both versions before keeping the suggestion.")
+        let compare = vbox(5, [hbox(5, [current, suggestion, cancel]), hbox(5, [keep, adopt])])
+        let axes = WholeMixTone.Axis.allCases.map { axis in
+            ParamRow(axis.label, range: -100...100, unit: "%", digits: 0,
+                     get: { (model.toneComparison?.option.tone ?? model.tone)[axis] * 100 }, set: { value in model.editTone { $0[axis] = value / 100 } })
+        }
+        let strength = ParamRow("Strength", range: 0...200, unit: "%", digits: 0,
+                                get: { (model.toneComparison?.option.tone ?? model.tone).strength * 100 }, set: { value in model.editTone { $0.strength = value / 100 } })
+        let bypass = check("Loudness-matched bypass", model.tone.bypass) { model.tone.bypass = $0 }
+        tooltip(bypass, "Level matching settles during playback.")
+        let apply = check("Apply to Master", model.applyToneToMaster) { model.applyToneToMaster = $0 }
+        tooltip(apply, "Includes Tone in the WAV and matches the original’s loudness as headroom allows.")
+        let reset = button("Reset Tone", ["flat"]) { model.resetTone() }
+        gtk_widget_set_halign(reset, GTK_ALIGN_START)
+        let content = vbox(8, [hbox(8, [picker, spacer(), wand]), explanation, compare] + axes.map(\.widget) + [strength.widget, bypass, apply, reset])
+        gtk_widget_set_margin_top(content, 8)
+        gtk_expander_set_child(typed(panel), content)
+        gtk_expander_set_expanded(typed(panel), toneExpanded ? 1 : 0)
+        onNotify(panel, "expanded") {
+            self.toneExpanded = gtk_expander_get_expanded(typed(panel)) != 0
+            if !self.toneExpanded { model.closeToneComparison() }
+        }
+        func sync() {
+            let comparison = model.toneComparison
+            gtk_menu_button_set_label(typed(picker), model.toneDesk.selection)
+            gtk_widget_set_sensitive(picker, comparison == nil ? 1 : 0)
+            gtk_button_set_label(typed(wand), comparison == nil ? "Compare Tone" : "Try Another")
+            gtk_widget_set_sensitive(wand, comparison?.remaining.isEmpty == true ? 0 : 1)
+            let message = comparison.map { "\($0.option.name) · Loudness matched · Processed mix · \(MonitorSim.named(model.prefs.simID).name)\nSliders show the suggestion while you compare." }
+                ?? model.toneComparisonStatus
+            setText(explanation, message ?? "")
+            visible(explanation, message != nil)
+            visible(compare, comparison != nil)
+            gtk_widget_set_sensitive(current, comparison?.side == .current ? 0 : 1)
+            gtk_widget_set_sensitive(suggestion, comparison?.side == .suggestion ? 0 : 1)
+            gtk_widget_set_sensitive(adopt, comparison?.canKeep == true ? 1 : 0)
+            for row in axes {
+                gtk_widget_set_sensitive(row.widget, comparison == nil ? 1 : 0)
+                row.sync()
+            }
+            gtk_widget_set_sensitive(strength.widget, comparison == nil ? 1 : 0)
+            gtk_widget_set_sensitive(apply, comparison == nil ? 1 : 0)
+            strength.sync()
+            gtk_check_button_set_active(typed(bypass), model.tone.bypass ? 1 : 0)
+            gtk_check_button_set_active(typed(apply), model.applyToneToMaster ? 1 : 0)
+        }
+        sync()
+        model.watch(.tone, owner: panel, body: sync)
+        return css(margins(panel, 12), "card")
     }
 
     /// Scrolls a section to the top and flashes it, once the new inspector
@@ -687,9 +761,15 @@ final class Inspector {
     }
 
     private func savePreset(_ target: String) {
-        let d = gwidget(adw_alert_dialog_new("Save as Preset", target == "master"
+        namePreset("Save as Preset", target == "master"
             ? "The master's chain and loudness target, as JSON in your presets folder."
-            : "This stem's processing, usable on any stem, as JSON in your presets folder.")!)
+            : "This stem's processing, usable on any stem, as JSON in your presets folder.") { name in
+                model.savePreset(named: name, from: target)
+            }
+    }
+
+    private func namePreset(_ title: String, _ detail: String, save: @escaping (String) -> Void) {
+        let d = gwidget(adw_alert_dialog_new(title, detail)!)
         let entry = gtk_entry_new()!
         gtk_entry_set_placeholder_text(typed(entry), "Name")
         gtk_entry_set_activates_default(typed(entry), 1)
@@ -704,7 +784,7 @@ final class Inspector {
             (closure(data) as ((String) -> Void)?)?(id)
         }
         connect(UnsafeMutableRawPointer(d), "response", unsafeBitCast(h, to: GCallback.self), { (id: String) in
-            if id == "save" { model.savePreset(named: String(cString: gtk_editable_get_text(typed(entry))), from: target) }
+            if id == "save" { save(String(cString: gtk_editable_get_text(typed(entry)))) }
         })
         adw_dialog_present(typed(d), ui.window)
     }
@@ -1140,7 +1220,9 @@ final class EQGraph {
         func reduce(_ s: [Float]) -> [Double] {
             (0..<Self.points).map { i in
                 let lo = Self.freqs[i] / pow(1000, 0.5 / Double(Self.points - 1)), hi = Self.freqs[i] * pow(1000, 0.5 / Double(Self.points - 1))
-                let a = max(1, Int(lo / binHz)), b = min(s.count - 1, max(a, Int(hi / binHz)))
+                let a = max(1, Int(lo / binHz))
+                guard a < s.count else { return -120 }
+                let b = min(s.count - 1, max(a, Int(hi / binHz)))
                 var m: Float = -120
                 for k in a...b { m = max(m, s[k]) }
                 return Double(m)

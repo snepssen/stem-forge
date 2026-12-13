@@ -22,28 +22,35 @@ import CoreAudio
 /// The source node runs at the stems' rate; if the device runs at another,
 /// AVAudioEngine's mixer converts after the core (the capture is pre-conversion).
 public final class LiveOutput: @unchecked Sendable {
+    private final class OverloadCounter: @unchecked Sendable {
+        var value = 0
+    }
+
     private let avEngine = AVAudioEngine()
     private var source: AVAudioSourceNode!
     private let mixer: Mixer
     private let requested: UInt32
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
-    private let overloads = UnsafeMutablePointer<Int>.allocate(capacity: 1)
+    private let overloads = OverloadCounter()
     private var overloadListener: AudioObjectPropertyListenerBlock?
     private let listenerQueue = DispatchQueue(label: "stemforge.overload")
 
     public init(mixer: Mixer, bufferFrames: UInt32 = 256, muted: Bool = false) {
         self.mixer = mixer
         self.requested = bufferFrames
-        overloads.initialize(to: 0)
         let format = AVAudioFormat(standardFormatWithSampleRate: mixer.sampleRate, channels: 2)!
-        let core = mixer.engine
         // The real-time render: two pointers and one C call. No allocation,
         // no locks, no Swift runtime work beyond reading the buffer list.
-        source = AVAudioSourceNode(format: format) { _, _, frameCount, abl -> OSStatus in
+        source = AVAudioSourceNode(format: format) { [mixer] _, _, frameCount, abl -> OSStatus in
+            guard frameCount > 0 else { return noErr }
             let list = UnsafeMutableAudioBufferListPointer(abl)
-            let l = list[0].mData!.assumingMemoryBound(to: Float.self)
-            let r = list[1].mData!.assumingMemoryBound(to: Float.self)
-            sf_engine_render(core, l, r, frameCount)
+            let bytes = Int(frameCount) * MemoryLayout<Float>.stride
+            guard list.count == 2, list[0].mNumberChannels == 1, list[1].mNumberChannels == 1,
+                  list[0].mDataByteSize >= bytes, list[1].mDataByteSize >= bytes,
+                  let left = list[0].mData, let right = list[1].mData else { return kAudio_ParamError }
+            let l = left.assumingMemoryBound(to: Float.self)
+            let r = right.assumingMemoryBound(to: Float.self)
+            sf_engine_render(mixer.engine, l, r, frameCount)
             if muted {
                 // Muted after the core (which has already captured the frames):
                 // AVAudioEngine stops pulling a source whose mixer volume is 0.
@@ -58,7 +65,6 @@ public final class LiveOutput: @unchecked Sendable {
 
     deinit {
         stop()
-        overloads.deallocate()
     }
 
     public func start() throws {
@@ -80,9 +86,10 @@ public final class LiveOutput: @unchecked Sendable {
                                                   mScope: kAudioObjectPropertyScopeGlobal,
                                                   mElement: kAudioObjectPropertyElementMain)
             let counter = overloads
-            let block: AudioObjectPropertyListenerBlock = { _, _ in counter.pointee += 1 }
-            overloadListener = block
-            AudioObjectAddPropertyListenerBlock(deviceID, &addr, listenerQueue, block)
+            let block: AudioObjectPropertyListenerBlock = { _, _ in counter.value += 1 }
+            if AudioObjectAddPropertyListenerBlock(deviceID, &addr, listenerQueue, block) == noErr {
+                overloadListener = block
+            }
         }
     }
 
@@ -104,7 +111,7 @@ public final class LiveOutput: @unchecked Sendable {
                  deviceSampleRate: deviceValue(kAudioDevicePropertyNominalSampleRate, Float64(0)),
                  requestedBufferFrames: requested,
                  deviceBufferFrames: deviceValue(kAudioDevicePropertyBufferFrameSize, UInt32(0)),
-                 deviceOverloads: listenerQueue.sync { overloads.pointee })
+                 deviceOverloads: listenerQueue.sync { overloads.value })
     }
 
     private func deviceValue<T: BitwiseCopyable>(_ selector: AudioObjectPropertySelector, _ zero: T) -> T {

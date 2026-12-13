@@ -5,8 +5,8 @@ import SFCore
 // processed stems if asked, a YouTube-ready file with a report of what the
 // encoders and YouTube's loudness normalisation will do to it, and a
 // project file that holds everything needed to reopen the session and
-// render it again to the same bytes. Every audio file comes from the export
-// path of the core (never the listening section), in one pass.
+// render it again to the same bytes. Audio comes from the core's export path.
+// The optional whole-mix EQ and delivery gain are applied to that render.
 
 public struct ExportOptions: Codable, Sendable, Equatable {
     /// Each stem as it enters the master bus: after its own chain, fader
@@ -17,8 +17,11 @@ public struct ExportOptions: Codable, Sendable, Equatable {
     /// The same mix with its master set for YouTube (−14 LUFS, −1 dBTP), and
     /// a report of the predicted post-encode loudness and peaks.
     public var youtube = false
-    public init(stems: Bool = false, stemFormat: String = "float32", youtube: Bool = false) {
+    /// Tone controls to print on the master, independent of the listening bypass.
+    public var wholeMixTone: WholeMixTone?
+    public init(stems: Bool = false, stemFormat: String = "float32", youtube: Bool = false, wholeMixTone: WholeMixTone? = nil) {
         self.stems = stems; self.stemFormat = stemFormat; self.youtube = youtube
+        self.wholeMixTone = wholeMixTone?.forMaster
     }
 }
 
@@ -38,6 +41,7 @@ public struct ExportManifest: Codable, Sendable {
     public var outputs: [Output]
     public var master: Loudness
     public var youtube: YouTubeReport?
+    public var masterTone: MasterToneReport?
 
     /// 24-bit stems that peak above full scale (clipped in the file).
     public var clippedStems: [String] {
@@ -83,6 +87,28 @@ public struct ExportManifest: Codable, Sendable {
     }
 }
 
+public struct MasterToneReport: Codable, Sendable {
+    public var originalLUFS: Double?
+    public var gainDB: Double
+    public var ceilingDBTP: Double
+    public var loudnessShortfallLU: Double?
+    public var peakReductionDB: Double?
+
+    public var summary: String {
+        guard let originalLUFS else {
+            return String(format: "Tone applied with a %.1f dBTP ceiling. The original has no measurable integrated loudness.", ceilingDBTP)
+        }
+        guard let loudnessShortfallLU else {
+            return "Tone applied. The rendered mix has no measurable integrated loudness."
+        }
+        if loudnessShortfallLU >= 0.1 {
+            return String(format: "Tone applied. %.1f LU below the original (%.1f LUFS) to keep peaks below %.1f dBTP.",
+                          loudnessShortfallLU, originalLUFS, ceilingDBTP)
+        }
+        return String(format: "Tone applied and matched to the original (%.1f LUFS), with a %.1f dBTP ceiling.", originalLUFS, ceilingDBTP)
+    }
+}
+
 public struct YouTubeReport: Codable, Sendable {
     public var sameAsMaster: Bool
     public var driveDB: Double
@@ -109,11 +135,12 @@ public struct YouTubeReport: Codable, Sendable {
 }
 
 public enum ExportError: Error, CustomStringConvertible {
-    case noMix, cancelled, projectNotFound(String), stemChanged(String), writeFailed(String)
+    case noMix, cancelled, toneUnavailable, projectNotFound(String), stemChanged(String), writeFailed(String)
     public var description: String {
         switch self {
         case .noMix: return "this project has no mix yet; run Auto-Mix or Mix by Hand first"
         case .cancelled: return "export cancelled"
+        case .toneUnavailable: return "the Whole-Mix Tone curves are missing"
         case .projectNotFound(let p): return "the project folder isn't where the export file says (\(p))"
         case .stemChanged(let s): return "the stem \(s) is not the file that was exported (its SHA-256 differs)"
         case .writeFailed(let s): return "couldn't write \(s)"
@@ -216,16 +243,22 @@ public enum Exporter {
     static let block = 65536
     static let ring = 1 << 17
 
-    /// Renders the export into `folder` (created if needed; files an earlier
+    /// Renders the export into `destination` (created if needed; files an earlier
     /// export there listed are replaced). `worker` and `ffmpeg` are needed
     /// only for the YouTube report's encode predictions.
     @discardableResult
-    public static func export(project: Project, plan: MixPlan, to folder: URL, options: ExportOptions,
+    public static func export(project: Project, plan: MixPlan, to destination: URL, options requestedOptions: ExportOptions,
                               worker: WorkerClient? = nil, ffmpeg: String? = nil,
                               progress: Progress = { _, _ in }, cancelled: @Sendable () -> Bool = { false }) throws -> (url: URL, manifest: ExportManifest) {
+        var options = requestedOptions
+        let tone = options.wholeMixTone?.forMaster
+        options.wholeMixTone = tone
+        if tone != nil && !WholeMixTone.available { throw ExportError.toneUnavailable }
+        if cancelled() { throw ExportError.cancelled }
         let fm = FileManager.default
+        let folder = destination.appendingPathComponent(".stemforge-export-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        removePrevious(in: folder)
+        defer { try? fm.removeItem(at: folder) }
         let title = title(of: project)
         let groups = project.file.stems.map(\.group)
         let rate = project.file.sampleRate
@@ -237,11 +270,32 @@ public enum Exporter {
         let stemFolder = "Stems"
         let stemIndices = options.stems ? groups.indices.filter { !(plan.settings.stems[groups[$0]]?.mute ?? false) } : []
         if !stemIndices.isEmpty { try fm.createDirectory(at: folder.appendingPathComponent(stemFolder), withIntermediateDirectories: true) }
-        let (master, masterHash, stemFiles) = try renderPass(project: project, settings: plan.settings, folder: folder, masterName: masterName,
-                                                            stems: stemIndices, stemFolder: stemFolder, stemFormat: options.stemFormat,
-                                                            progressRange: (0, options.youtube ? 0.55 : 0.9), progress: progress, cancelled: cancelled)
-        progress(options.youtube ? 0.57 : 0.92, "Measuring")
-        let masterLoudness = Loudness.measure(master)
+        let masterEnd = options.youtube ? 0.55 : 0.94
+        var (master, stemFiles) = try renderPass(project: project, settings: plan.settings, folder: folder,
+                                                stems: stemIndices, stemFolder: stemFolder, stemFormat: options.stemFormat,
+                                                progressRange: (0, tone == nil ? masterEnd : masterEnd * 0.45),
+                                                progress: progress, cancelled: cancelled)
+        let masterLoudness: Loudness
+        var masterTone: MasterToneReport?
+        if let tone {
+            progress(masterEnd * 0.45, "Measuring the original")
+            // The unprocessed sum includes the residual and is the project's Original source.
+            let originalLUFS = Loudness.measure(render(project, MixSettings())).integratedLUFS
+            if cancelled() { throw ExportError.cancelled }
+            progress(masterEnd * 0.7, "Applying Tone and matching loudness")
+            tone.apply(to: &master)
+            let ceiling = min(-1, plan.settings.master.limiter?.ceilingDBTP ?? -1, plan.profile.truePeakDBTP)
+            let fit = try matchLoudness(&master, target: originalLUFS, ceiling: ceiling, peakReductionBudgetDB: 1, cancelled: cancelled)
+            masterLoudness = fit.loudness
+            let shortfall = originalLUFS.flatMap { target in masterLoudness.integratedLUFS.map { max(0, target - $0) } }
+            masterTone = .init(originalLUFS: originalLUFS, gainDB: fit.gainDB, ceilingDBTP: ceiling,
+                               loudnessShortfallLU: shortfall, peakReductionDB: fit.peakReductionDB)
+        } else {
+            progress(masterEnd, "Measuring")
+            masterLoudness = Loudness.measure(master)
+        }
+        progress(masterEnd, "Writing the master")
+        let masterHash = try writeMaster(master, to: folder.appendingPathComponent(masterName), cancelled: cancelled)
         outputs.append(.init(kind: "master", file: masterName, sha256: masterHash, loudness: masterLoudness, reproducible: true))
         for s in stemFiles {
             outputs.append(.init(kind: "stem", file: s.file, sha256: s.sha, group: s.group,
@@ -252,7 +306,7 @@ public enum Exporter {
         var yt: YouTubeReport?
         if options.youtube {
             if cancelled() { throw ExportError.cancelled }
-            let r = try youtube(project: project, plan: plan, master: master, masterLoudness: masterLoudness, masterName: masterName,
+            let r = try youtube(project: project, plan: plan, master: master, masterLoudness: masterLoudness, masterName: masterName, hasTone: tone != nil,
                                 title: title, folder: folder, worker: worker, ffmpeg: ffmpeg, progress: progress, cancelled: cancelled)
             yt = r.report
             outputs.append(contentsOf: r.outputs)
@@ -262,7 +316,7 @@ public enum Exporter {
         progress(0.97, "Writing the project file")
         let manifest = ExportManifest(
             appVersion: AppPaths.appVersion, coreVersion: String(cString: sf_version()), title: title,
-            project: .init(folder: project.folder.path, relativeFolder: relativePath(from: folder, to: project.folder),
+            project: .init(folder: project.folder.path, relativeFolder: relativePath(from: destination, to: project.folder),
                            sampleRate: rate, frames: project.file.frames, stems: project.file.stems),
             separation: .init(mode: project.file.mode, input: project.file.input, inputSHA256: project.file.inputSHA256,
                               settings: project.file.mode == "separate" ? project.file.settings : nil, worker: project.file.worker),
@@ -270,19 +324,32 @@ public enum Exporter {
             options: options,
             render: .init(stems: stemIndices.isEmpty ? nil : options.stemFormat == "pcm24"
                           ? "24-bit PCM, TPDF dither, a seed per stem" : "32-bit float, after the stem's fader and pan, before the master"),
-            outputs: outputs, master: masterLoudness, youtube: yt)
-        let url = folder.appendingPathComponent("\(title).\(ExportManifest.fileExtension)")
+            outputs: outputs, master: masterLoudness, youtube: yt, masterTone: masterTone)
+        let name = "\(title).\(ExportManifest.fileExtension)"
+        let url = folder.appendingPathComponent(name)
         try encode(manifest).write(to: url, options: .atomic)
+        if cancelled() { throw ExportError.cancelled }
+        removePrevious(in: destination)
+        // Publish the manifest last. Cancellation during render leaves the previous export intact.
+        for file in outputs.map(\.file) + [name] {
+            let target = destination.appendingPathComponent(file)
+            try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: target.path) {
+                _ = try fm.replaceItemAt(target, withItemAt: folder.appendingPathComponent(file))
+            } else {
+                try fm.moveItem(at: folder.appendingPathComponent(file), to: target)
+            }
+        }
         progress(1, "Done")
-        return (url, manifest)
+        return (destination.appendingPathComponent(name), manifest)
     }
 
-    /// One pass of the export path: the master (kept, and written 24-bit) and
-    /// each chosen stem (streamed out of the core's ring).
-    static func renderPass(project: Project, settings: MixSettings, folder: URL, masterName: String,
+    /// One pass of the export path: keep the master in memory and stream
+    /// each chosen stem out of the core's ring.
+    static func renderPass(project: Project, settings: MixSettings, folder: URL,
                            stems: [Int], stemFolder: String, stemFormat: String,
                            progressRange: (Double, Double), progress: Progress, cancelled: () -> Bool)
-        throws -> (StereoBuffer, String, [(file: String, group: String, sha: String, peak: Float)]) {
+        throws -> (StereoBuffer, [(file: String, group: String, sha: String, peak: Float)]) {
         let groups = project.file.stems.map(\.group)
         let m = Mixer(sharing: project.mixer)
         settings.apply(to: m, groups: groups)
@@ -305,8 +372,6 @@ public enum Exporter {
             names.append((name, st.group))
         }
         m.reset()
-        let masterWriter = try WAVStreamWriter(url: folder.appendingPathComponent(masterName), frames: length, sampleRate: rate,
-                                               format: .pcm24(seed: SF_DITHER_SEED))
         var ml = [Float](repeating: 0, count: length), mr = [Float](repeating: 0, count: length)
         var sl = [Float](repeating: 0, count: block), sr = [Float](repeating: 0, count: block)
         var done = 0
@@ -316,7 +381,6 @@ public enum Exporter {
                     if cancelled() { throw ExportError.cancelled }
                     let n = min(block, length - done)
                     sf_engine_render_export(m.engine, lp.baseAddress! + done, rp.baseAddress! + done, UInt32(n))
-                    try masterWriter.append(lp.baseAddress! + done, rp.baseAddress! + done, n)
                     for (k, w) in writers.enumerated() {
                         let (rl, rr) = rings[k]
                         for j in 0..<n { let p = (done + j) & (ring - 1); sl[j] = rl[p]; sr[j] = rr[p] }
@@ -330,26 +394,87 @@ public enum Exporter {
             }
         }
         for i in stems { sf_engine_set_stem_ring(m.engine, Int32(i), nil, nil, 0) }
-        let masterHash = try masterWriter.finish()
         var files: [(String, String, String, Float)] = []
         for (k, w) in writers.enumerated() { files.append((names[k].0, names[k].1, try w.finish(), w.peak)) }
-        return (StereoBuffer(left: ml, right: mr, sampleRate: rate), masterHash, files)
+        return (StereoBuffer(left: ml, right: mr, sampleRate: rate), files)
+    }
+
+    static func writeMaster(_ audio: StereoBuffer, to url: URL, cancelled: () -> Bool) throws -> String {
+        if cancelled() { throw ExportError.cancelled }
+        let writer = try WAVStreamWriter(url: url, frames: audio.frames, sampleRate: audio.sampleRate, format: .pcm24(seed: SF_DITHER_SEED))
+        try audio.left.withUnsafeBufferPointer { left in
+            try audio.right.withUnsafeBufferPointer { right in
+                for start in stride(from: 0, to: audio.frames, by: block) {
+                    if cancelled() { throw ExportError.cancelled }
+                    try writer.append(left.baseAddress! + start, right.baseAddress! + start, min(block, audio.frames - start))
+                }
+            }
+        }
+        return try writer.finish()
+    }
+
+    /// Match with fixed gain and optionally shave a small amount off the
+    /// highest peaks. Leave a margin for float rounding and 24-bit dither.
+    static func matchLoudness(_ audio: inout StereoBuffer, target: Double?, ceiling: Double, measured: Loudness? = nil,
+                              peakReductionBudgetDB: Double = 0, cancelled: () -> Bool)
+        throws -> (loudness: Loudness, gainDB: Double, peakReductionDB: Double) {
+        var loudness = measured ?? Loudness.measure(audio)
+        var totalGain = 0.0
+        var peakReduction = 0.0
+        let safeCeiling = ceiling - 0.02
+        // The absolute loudness gate can change which blocks are counted.
+        // Recheck the rendered signal and allow a correction.
+        for pass in 0..<2 {
+            if cancelled() { throw ExportError.cancelled }
+            let peak = max(loudness.truePeakDBTP ?? -.infinity, loudness.samplePeakDBFS ?? -.infinity)
+            let desired = target.flatMap { t in loudness.integratedLUFS.map { t - $0 } } ?? 0
+            let gainOnlyMax = safeCeiling - peak
+            let useLimiter = pass == 0 && peakReductionBudgetDB > 0 && desired - gainOnlyMax >= 0.05 && target != nil
+                && loudness.integratedLUFS != nil
+            let gain = min(desired, gainOnlyMax + (useLimiter ? peakReductionBudgetDB : 0))
+            guard useLimiter || abs(gain) >= 0.001 else { break }
+            let linear = Float(pow(10, gain / 20))
+            for i in audio.left.indices {
+                audio.left[i] *= linear
+                audio.right[i] *= linear
+            }
+            totalGain += gain
+            if useLimiter {
+                let frames = UInt64(audio.frames), rate = audio.sampleRate
+                peakReduction = audio.left.withUnsafeMutableBufferPointer { left in
+                    audio.right.withUnsafeMutableBufferPointer { right in
+                        sf_limit_master_peaks(left.baseAddress, right.baseAddress, frames, rate, safeCeiling)
+                    }
+                }
+            }
+            loudness = Loudness.measure(audio)
+        }
+        return (loudness, totalGain, peakReduction)
     }
 
     /// The YouTube file: the master itself when the mix already targets
     /// −14 LUFS / −1 dBTP; otherwise the same mix with its drive and ceiling
     /// set for YouTube. Then each of YouTube's codecs round-trips it.
-    static func youtube(project: Project, plan: MixPlan, master: StereoBuffer, masterLoudness: Loudness, masterName: String,
+    static func youtube(project: Project, plan: MixPlan, master: StereoBuffer, masterLoudness: Loudness, masterName: String, hasTone: Bool,
                         title: String, folder: URL, worker: WorkerClient?, ffmpeg: String?,
                         progress: Progress, cancelled: () -> Bool) throws -> (report: YouTubeReport, outputs: [ExportManifest.Output]) {
         let yt = LoudnessProfile.named("youtube") ?? LoudnessProfile(id: "youtube", name: "YouTube", integratedLUFS: -14, truePeakDBTP: -1, codecs: ["aac_128", "opus_160"], about: "")
         let name = "\(title) - YouTube.wav"
         let url = folder.appendingPathComponent(name)
         let ceiling = plan.settings.master.limiter?.ceilingDBTP
-        let same = abs(plan.profile.integratedLUFS - yt.integratedLUFS) < 0.01 && ceiling.map { abs($0 - yt.truePeakDBTP) < 0.01 } == true
+        var same = !hasTone && abs(plan.profile.integratedLUFS - yt.integratedLUFS) < 0.01 && ceiling.map { abs($0 - yt.truePeakDBTP) < 0.01 } == true
         var settings = plan.settings
         let file: Loudness, hash: String
-        if same {
+        var toneGainDB: Double?
+        if hasTone {
+            progress(0.6, "Matching the toned master for YouTube (−14 LUFS)")
+            var one = master
+            let fit = try matchLoudness(&one, target: yt.integratedLUFS, ceiling: yt.truePeakDBTP, measured: masterLoudness, cancelled: cancelled)
+            toneGainDB = fit.gainDB
+            same = fit.gainDB == 0
+            file = fit.loudness
+            hash = try writeMaster(one, to: url, cancelled: cancelled)
+        } else if same {
             progress(0.6, "The master is already set for YouTube")
             try? FileManager.default.removeItem(at: url)
             try FileManager.default.copyItem(at: folder.appendingPathComponent(masterName), to: url)
@@ -370,9 +495,7 @@ public enum Exporter {
                 l = Loudness.measure(one)
             }
             progress(0.75, "Writing the YouTube file")
-            let w = try WAVStreamWriter(url: url, frames: one.frames, sampleRate: one.sampleRate, format: .pcm24(seed: SF_DITHER_SEED))
-            try one.left.withUnsafeBufferPointer { a in try one.right.withUnsafeBufferPointer { b in try w.append(a.baseAddress!, b.baseAddress!, one.frames) } }
-            hash = try w.finish()
+            hash = try writeMaster(one, to: url, cancelled: cancelled)
             file = l
         }
 
@@ -397,11 +520,11 @@ public enum Exporter {
         } else {
             note = "No ffmpeg was found, so the encodes could not be predicted. Install ffmpeg (or choose it in Settings) and export again."
         }
-        let report = YouTubeReport(sameAsMaster: same, driveDB: settings.master.driveDB, ceilingDBTP: settings.master.limiter?.ceilingDBTP ?? yt.truePeakDBTP,
+        let report = YouTubeReport(sameAsMaster: same, driveDB: settings.master.driveDB, ceilingDBTP: hasTone ? yt.truePeakDBTP : settings.master.limiter?.ceilingDBTP ?? yt.truePeakDBTP,
                                    file: file, encodes: encodes, ffmpeg: ffmpeg.flatMap { FFmpegInfo.find(preferred: $0)?.version }, note: note)
         let reportName = "\(title) - YouTube report.md"
         let text = reportText(title: title, fileName: name, sha: hash, frames: master.frames, rate: master.sampleRate,
-                              report: report, plan: plan, masterLoudness: masterLoudness)
+                              report: report, plan: plan, masterLoudness: masterLoudness, toneGainDB: toneGainDB)
         let reportURL = folder.appendingPathComponent(reportName)
         try Data(text.utf8).write(to: reportURL, options: .atomic)
         return (report, [.init(kind: "youtube", file: name, sha256: hash, loudness: file, reproducible: true),
@@ -416,7 +539,7 @@ public enum Exporter {
     }
 
     static func reportText(title: String, fileName: String, sha: String, frames: Int, rate: Double,
-                           report r: YouTubeReport, plan: MixPlan, masterLoudness: Loudness) -> String {
+                           report r: YouTubeReport, plan: MixPlan, masterLoudness: Loudness, toneGainDB: Double? = nil) -> String {
         func lufs(_ v: Double?) -> String { v.map { String(format: "%.1f LUFS", $0).replacingOccurrences(of: "-", with: "−") } ?? "—" }
         func dbtp(_ v: Double?) -> String { v.map { String(format: "%+.1f dBTP", $0).replacingOccurrences(of: "-", with: "−") } ?? "—" }
         func plays(_ v: Double?) -> String {
@@ -427,7 +550,10 @@ public enum Exporter {
         var t = "# \(title): YouTube upload report\n\n"
         t += "**File:** `\(fileName)`: 24-bit WAV, \(Int(rate)) Hz, \(secs / 60):\(String(format: "%02d", secs % 60)).  \n"
         t += "**SHA-256:** `\(sha)`\n\n"
-        if r.sameAsMaster {
+        if let toneGainDB {
+            t += "The tonal shape and dynamics of the master are kept. "
+            t += String(format: "A fixed gain of %+.2f dB targets −14 LUFS subject to a −1 dBTP ceiling.\n\n", toneGainDB)
+        } else if r.sameAsMaster {
             t += "This is the master itself: the mix already targets YouTube (−14 LUFS, −1 dBTP).\n\n"
         } else {
             t += "The same mix as the master (\(plan.profile.name), \(lufs(masterLoudness.integratedLUFS))), with only the master's drive "

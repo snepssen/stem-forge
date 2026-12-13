@@ -651,13 +651,13 @@ def _ffmpeg_version(ffmpeg):
         return None
 
 
-def _roundtrip(ffmpeg, src, rate, enc, ext, tmp):
+def _roundtrip(ffmpeg, src, rate, enc, ext, tmp, timeout=900):
     out = os.path.join(tmp, "coded." + ext)
     base = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error"]
     subprocess.run(base + ["-y", "-i", src, "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact",
-                           "-threads", "1", *enc, out], check=True, capture_output=True, timeout=900)
+                           "-threads", "1", *enc, out], check=True, capture_output=True, timeout=timeout)
     r = subprocess.run(base + ["-i", out, "-f", "f32le", "-acodec", "pcm_f32le", "-ac", "2", "-ar", str(rate), "-"],
-                       check=True, capture_output=True, timeout=900)
+                       check=True, capture_output=True, timeout=timeout)
     y = np.frombuffer(r.stdout, "<f4").reshape(-1, 2).T.astype(np.float64)
     return y, os.path.getsize(out)
 

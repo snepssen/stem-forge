@@ -170,6 +170,147 @@ struct Monitor {
     void reset() { for (auto &b : eq) b.reset(); }
 };
 
+struct ToneBank {
+    sf::Biquad eq[SF_TONE_BANDS];
+    int active = 0;
+
+    static void frequencyCenters(double *centers) {
+        for (int i = 0; i < SF_TONE_BANDS; ++i)
+            centers[i] = std::round(20.0 * std::pow(1000.0, double(i) / (SF_TONE_BANDS - 1)));
+    }
+
+    void design(const sf_tone_params &params, const double *centers, double fs) {
+        active = 0;
+        for (int i = 0; i < SF_TONE_BANDS; ++i) {
+            const double gain = std::clamp(params.gain_db[i], -24.0, 24.0);
+            if (gain == 0 || !std::isfinite(gain) || centers[i] >= fs * 0.49) continue;
+            auto &band = eq[active++];
+            band.design(sf_eq_band{SF_EQ_PEAK, centers[i], gain, 1.15}, fs);
+            band.reset();
+        }
+    }
+
+    inline void process(double &l, double &r) {
+        for (int i = 0; i < active; ++i) {
+            l = eq[i].process(0, l);
+            r = eq[i].process(1, r);
+        }
+    }
+};
+
+struct MonitorTone {
+    Mailbox<sf_tone_params> mail;
+    sf_tone_params requested{}, designed{};
+    ToneBank banks[2];
+    double centers[SF_TONE_BANDS];
+    sf::Biquad shelf[2], highPass[2];   // K-weighting of dry and wet in parallel
+    sf::Smoothed wetMix, gain[2];
+    double level[2] = {}, energy[2] = {};
+    double peakGain = 1, peakRelease = 0;
+    uint32_t hop = 1, samples = 0, fadeFrames = 1, fadeLeft = 0;
+    int current = 0;
+
+    void setup(double fs) {
+        ToneBank::frequencyCenters(centers);
+        for (int i = 0; i < 2; ++i) {
+            sf::kWeighting(fs, shelf[i], highPass[i]);
+            gain[i].setTime(240, fs);
+        }
+        wetMix.setTime(12, fs);
+        peakRelease = std::exp(-1.0 / (0.25 * fs));
+        hop = std::max(1l, std::lround(0.10 * fs));
+        fadeFrames = std::max(1l, std::lround(0.060 * fs));
+    }
+
+    void clearLevels() {
+        for (int i = 0; i < 2; ++i) {
+            energy[i] = level[i] = 0;
+            shelf[i].reset();
+            highPass[i].reset();
+        }
+        samples = 0;
+    }
+
+    void reset(double fs) {
+        mail.collect(requested);
+        current = 0;
+        fadeLeft = 0;
+        banks[current].design(requested, centers, fs);
+        designed = requested;
+        wetMix.target = requested.bypass ? 0 : 1;
+        wetMix.snap();
+        for (auto &g : gain) { g.target = 1; g.snap(); }
+        peakGain = 1;
+        clearLevels();
+    }
+
+    void collect(double fs) {
+        mail.collect(requested);
+        wetMix.target = requested.bypass ? 0 : 1;
+        if (!fadeLeft && banks[current].active == 0) wetMix.snap();
+        if (fadeLeft || std::equal(requested.gain_db, requested.gain_db + SF_TONE_BANDS, designed.gain_db))
+            return;
+        banks[1 - current].design(requested, centers, fs);
+        designed = requested;
+        fadeLeft = fadeFrames;
+        clearLevels();
+    }
+
+    inline void measure(int path, double l, double r) {
+        const double kl = highPass[path].process(0, shelf[path].process(0, l));
+        const double kr = highPass[path].process(1, shelf[path].process(1, r));
+        energy[path] += kl * kl + kr * kr;
+    }
+
+    void updateMatch() {
+        if (std::min(energy[0], energy[1]) / hop > 1e-7) {
+            for (int i = 0; i < 2; ++i)
+                level[i] = level[i] == 0 ? energy[i] : 0.90 * level[i] + 0.10 * energy[i];
+            const double quieter = std::min(level[0], level[1]);
+            for (int i = 0; i < 2; ++i) gain[i].target = std::sqrt(quieter / level[i]);
+        }
+        samples = 0;
+        energy[0] = energy[1] = 0;
+    }
+
+    inline void process(double &l, double &r) {
+        if (!fadeLeft && banks[current].active == 0) {
+            // Return to the unprocessed signal at unity when the controls are centered.
+            if (gain[0].current == 1 && gain[1].current == 1 && peakGain == 1) return;
+            for (auto &g : gain) g.target = 1;
+        }
+        double wl = l, wr = r;
+        banks[current].process(wl, wr);
+        if (fadeLeft) {
+            double nextL = l, nextR = r;
+            banks[1 - current].process(nextL, nextR);
+            // Let the new filters take input before crossfading over the last two-thirds.
+            const double x = std::clamp(1.5 * (1.0 - double(fadeLeft - 1) / fadeFrames) - 0.5, 0.0, 1.0);
+            wl += x * (nextL - wl);
+            wr += x * (nextR - wr);
+            if (--fadeLeft == 0) current = 1 - current;
+        }
+        if (banks[current].active || fadeLeft) {
+            measure(0, l, r);
+            measure(1, wl, wr);
+            if (++samples == hop) updateMatch();
+        }
+        const double dry = gain[0].next(), wet = gain[1].next();
+        l *= dry; r *= dry; wl *= wet; wr *= wet;
+        // The same peak guard applies to both sides, so bypass cannot win on level.
+        // A 1 dB sample margin also leaves room for reconstructed peaks.
+        constexpr double ceiling = 0.8912509381337456;
+        const double peak = std::max({std::fabs(l), std::fabs(r), std::fabs(wl), std::fabs(wr)});
+        const double limit = peak > ceiling ? ceiling / peak : 1.0;
+        peakGain = std::min(limit, 1.0 + peakRelease * (peakGain - 1.0));
+        for (auto &g : gain) if (g.target == 1 && g.current > 1 - 1e-9) g.snap();
+        if (limit == 1 && peakGain > 1 - 1e-9) peakGain = 1;
+        const double x = wetMix.next();
+        l = (l + x * (wl - l)) * peakGain;
+        r = (r + x * (wr - r)) * peakGain;
+    }
+};
+
 // Live meters of the processed master (BS.1770 like measure.cpp, but
 // running): 100 ms hops; momentary is 4 hops, short-term 30; every hop
 // from the 4th on adds a 400 ms block for the integrated loudness.
@@ -266,6 +407,7 @@ struct sf_engine {
     uint64_t altFrames = 0;
     Monitor monitor;
     sf::Smoothed monitorLevel;
+    MonitorTone tone;
 
     Meters meters;
     std::atomic<int32_t> tapTarget{-2};
@@ -359,6 +501,7 @@ sf_engine *sf_engine_create(double sample_rate) {
         e->listenW[i].snap();
     }
     e->monitorLevel.setTime(20, sample_rate);
+    e->tone.setup(sample_rate);
     sf_monitor_params_default(&e->monitor.params);
     e->monitor.mail.post(e->monitor.params);
     e->meters.setup(sample_rate);
@@ -426,6 +569,44 @@ void sf_engine_set_monitor(sf_engine *e, const sf_monitor_params *p) {
     if (p) e->monitor.mail.post(*p);
 }
 
+void sf_engine_set_tone(sf_engine *e, const sf_tone_params *p) {
+    if (p) e->tone.mail.post(*p);
+}
+
+void sf_apply_tone(float *left, float *right, uint64_t frames, double fs, const sf_tone_params *p) {
+    if (!p || frames == 0) return;
+    sf::ScopedFlushToZero ftz;
+    double centers[SF_TONE_BANDS];
+    ToneBank::frequencyCenters(centers);
+    ToneBank bank;
+    bank.design(*p, centers, fs);
+    if (!bank.active) return;
+    for (uint64_t i = 0; i < frames; ++i) {
+        double l = left[i], r = right[i];
+        bank.process(l, r);
+        left[i] = static_cast<float>(l);
+        right[i] = static_cast<float>(r);
+    }
+}
+
+double sf_limit_master_peaks(float *left, float *right, uint64_t frames, double fs, double ceiling_dbtp) {
+    if (frames == 0) return 0;
+    sf::ScopedFlushToZero ftz;
+    sf::Limiter limiter;
+    limiter.setup(fs);
+    limiter.design(sf_limiter{1, ceiling_dbtp, 120}, fs);
+    double minGain = 1.0;
+    for (uint64_t i = 0; i < frames + limiter.latency; ++i) {
+        double l = i < frames ? left[i] : 0.0, r = i < frames ? right[i] : 0.0;
+        const double gain = limiter.process(l, r);
+        if (i < limiter.latency) continue;
+        left[i - limiter.latency] = static_cast<float>(l);
+        right[i - limiter.latency] = static_cast<float>(r);
+        minGain = std::min(minGain, gain);
+    }
+    return -20.0 * std::log10(minGain);
+}
+
 void sf_engine_meters(const sf_engine *e, sf_meters *out) { e->meters.out.read(*out); }
 
 double sf_engine_integrated_lufs(const sf_engine *e) {
@@ -470,6 +651,7 @@ void sf_engine_reset(sf_engine *e, uint64_t playhead) {
     e->monitor.reset();
     e->monitorLevel.target = e->monitor.level;
     e->monitorLevel.snap();
+    e->tone.reset(e->fs);
     {
         const int32_t src = e->listenSource.load(std::memory_order_acquire);
         const double gain = e->listenGain.load(std::memory_order_relaxed);
@@ -649,8 +831,10 @@ static void listenChunk(sf_engine *e, uint64_t base, float *outL, float *outR, u
             r = band.process(1, r);
         }
         const double g = e->monitorLevel.next();
-        outL[i] = static_cast<float>(l * g);
-        outR[i] = static_cast<float>(r * g);
+        l *= g; r *= g;
+        e->tone.process(l, r);
+        outL[i] = static_cast<float>(l);
+        outR[i] = static_cast<float>(r);
     }
 }
 
@@ -689,6 +873,7 @@ void sf_engine_render(sf_engine *e, float *out_l, float *out_r, uint32_t nframes
         sf::ScopedFlushToZero ftz;
         collectAll(e);
         e->monitor.collect(e->fs);
+        e->tone.collect(e->fs);
         if (e->meters.resetRequested.exchange(false, std::memory_order_acquire)) e->meters.reset(e->stemCount);
         e->tap = e->tapTarget.load(std::memory_order_relaxed);
         const int32_t src = e->listenSource.load(std::memory_order_acquire);

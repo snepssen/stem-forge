@@ -13,6 +13,22 @@ final class AppModel: ObservableObject {
     @Published var mix: MixPlan?
     @Published var mixState: MixState = .none
     @Published var listen: ListenSource = .processed   // A/B: the mix, the stems as they came, or the mix through a codec
+    @Published var tone = WholeMixTone() {
+        didSet {
+            if oldValue != tone { closeToneComparison() }
+            project?.mixer.setTone(tone)
+        }
+    }
+    @Published var applyToneToMaster = false
+    let toneDesk = ToneDesk()
+    @Published var toneComparison: ToneAudition?
+    @Published var toneComparisonStatus: String?
+    @Published var toneComparisonSide: ToneAudition.Side?
+    @Published var toneCanKeep = false
+    let toneWork = LatestPreviewWork(label: "stemforge.tone-comparison")
+    var toneConfiguration: ToneAudition.Configuration?
+    var toneComparisonPosition = 0.0
+    var toneComparisonTimer: Timer?
     @Published var codec: CodecState = .none
     @Published var soloed: Set<String> = []
     @Published var deskSelection: String? = "master" { didSet { updateTap() } }   // a stem group or "master"
@@ -68,9 +84,10 @@ final class AppModel: ObservableObject {
     // the desk's working state (Desk.swift)
     weak var undoManager: UndoManager?
     var lastUndo: (key: String, at: Date)?
-    var editGeneration = 0
     var measureTask: Task<Void, Never>?
     var fastRender: FastRender?
+    let measureWork = LatestPreviewWork(label: "stemforge.measure-preview")
+    let codecWork = LatestPreviewWork(label: "stemforge.codec-preview")
     let analyzer = SpectrumAnalyzer(size: 4096)
     var tapPre = [Float](repeating: 0, count: 4096)
     var tapPost = [Float](repeating: 0, count: 4096)
@@ -504,6 +521,7 @@ final class AppModel: ObservableObject {
     /// current analysis (a changed analysis makes it stale).
     func loadMix() {
         guard let p = project else { return }
+        resetPreviewWork()
         mix = try? p.loadMix()
         mixState = mix == nil ? .none : .ready
         if listen == .codec { listen = .processed }
@@ -614,7 +632,8 @@ final class AppModel: ObservableObject {
     func togglePlay() { playing ? stop() : play() }
 
     func play() {
-        guard let p = project else { return }
+        guard live == nil, let p = project else { return }
+        closeToneComparison()
         applyMutes()
         let out = LiveOutput(mixer: p.mixer, bufferFrames: 256, muted: false)
         do {
@@ -639,13 +658,14 @@ final class AppModel: ObservableObject {
     }
 
     private func tick() {
-        guard let p = project, p.mixer.length > 0 else { return }
+        guard playing, let p = project, p.mixer.length > 0 else { return }
         playhead = Double(p.mixer.playhead) / Double(p.mixer.length)
         pollMeters()
         if p.mixer.playhead >= p.mixer.length { stop(); playhead = 0 }
     }
 
     func seek(to f: Double) {
+        closeToneComparison()
         let wasPlaying = playing
         stop()
         playhead = f

@@ -93,6 +93,11 @@ public final class Mixer: @unchecked Sendable {
         sf_engine_set_monitor(engine, &p)
     }
 
+    public func setTone(_ tone: WholeMixTone) {
+        var params = tone.core
+        sf_engine_set_tone(engine, &params)
+    }
+
     public var meters: sf_meters {
         var m = sf_meters()
         sf_engine_meters(engine, &m)

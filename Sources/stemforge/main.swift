@@ -25,6 +25,8 @@ import StemForgeKit
 //                                            and the project file <title>.stemforge.json
 //   stemforge rerender <file.stemforge.json> [--project DIR] [--out DIR]
 //                                            render an export again; every file's SHA-256 must match
+//   stemforge audition <project-folder>… --out DIR [--seed N] [--profile ID | --master-eq-retest PACK | --section-aware PACK | --section-aware-stronger PACK]
+//                                            offline blind A/B/C listening pack
 
 let args = Array(CommandLine.arguments.dropFirst())
 func value(_ flag: String) -> String? {
@@ -41,7 +43,7 @@ func bar(_ f: Double, _ stage: String) {
     FileHandle.standardError.write(Data("\r\(String(repeating: "█", count: n))\(String(repeating: "·", count: 30 - n)) \(Int(f * 100))% \(stage)      ".utf8))
 }
 
-guard let command = args.first else { fail("usage: stemforge models | import-models | download <id> | build <input> | null <project> | analyze <project>") }
+guard let command = args.first else { fail("usage: stemforge models | import-models | download <id> | build <input> | null <project> | analyze <project> | audition <project>… --out DIR") }
 /// The user's own ffmpeg, for codec damage: --ffmpeg PATH, or the first copy found; --no-ffmpeg skips it.
 func ffmpegPath() -> String? {
     if args.contains("--no-ffmpeg") { return nil }
@@ -179,6 +181,62 @@ do {
             print(String(format: "%-10@ %-12@ %6.1f LUFS  %5.1f dBTP", p.id as NSString, p.name as NSString, p.integratedLUFS, p.truePeakDBTP))
         }
         print("\nyours: \(LoudnessProfile.userFolder.path)")
+    case "audition":
+        let usage = "usage: stemforge audition <project-folder>… --out DIR [--seed N] [--tone-preset NAME_OR_JSON | --tone-weaker-retest PACK | --master-eq-retest PACK | --section-aware PACK | --section-aware-stronger PACK | --stem-eq-only PACK | --profile ID [--ffmpeg PATH | --no-ffmpeg]]"
+        let retests: [String: BlindAudition.RetestMode] = [
+            "--master-eq-retest": .masterEQ, "--section-aware": .sectionAware,
+            "--section-aware-stronger": .sectionAwareStronger, "--stem-eq-only": .stemEQOnly,
+            "--tone-weaker-retest": .toneWeaker,
+        ]
+        let options = Set(["--out", "--seed", "--profile", "--ffmpeg", "--tone-preset"]).union(retests.keys)
+        var parsed: [String: String] = [:]
+        var folders: [URL] = []
+        var i = 1
+        while i < args.count {
+            let arg = args[i]
+            if options.contains(arg) {
+                guard i + 1 < args.count, !args[i + 1].hasPrefix("--"), parsed[arg] == nil else { fail(usage) }
+                parsed[arg] = args[i + 1]
+                i += 2
+            } else {
+                if arg != "--no-ffmpeg" {
+                    guard !arg.hasPrefix("--") else { fail(usage) }
+                    folders.append(URL(fileURLWithPath: arg))
+                }
+                i += 1
+            }
+        }
+        guard let output = parsed["--out"], !folders.isEmpty else { fail(usage) }
+        let profileID = parsed["--profile"] ?? "youtube"
+        guard let profile = LoudnessProfile.named(profileID) else { fail("no profile \(profileID); see stemforge profiles") }
+        let seedText = parsed["--seed"] ?? String(BlindAudition.defaultSeed)
+        guard let seed = UInt64(seedText) else { fail("--seed must be an unsigned integer") }
+        let sources = retests.compactMap { flag, mode -> (folder: URL, mode: BlindAudition.RetestMode)? in
+            parsed[flag].map { (URL(fileURLWithPath: $0), mode) }
+        }
+        guard sources.count <= 1 else { fail(usage) }
+        let source = sources.first
+        let tone = try parsed["--tone-preset"].map { try BlindAudition.ToneComparison(selection: $0) }
+        guard source == nil || tone == nil else { fail(usage) }
+        let ffmpeg: String?
+        if source != nil || tone != nil {
+            guard parsed["--profile"] == nil, parsed["--ffmpeg"] == nil, !args.contains("--no-ffmpeg") else { fail(usage) }
+            ffmpeg = nil
+        } else if args.contains("--no-ffmpeg") {
+            guard parsed["--ffmpeg"] == nil else { fail(usage) }
+            ffmpeg = nil
+        } else if let path = parsed["--ffmpeg"] {
+            guard let found = FFmpegInfo.probe(path) else { fail("the requested ffmpeg could not be found") }
+            ffmpeg = found.path
+        } else {
+            ffmpeg = ffmpegPath()
+        }
+        let player = try BlindAudition.build(projectFolders: folders, to: URL(fileURLWithPath: output),
+                                             profile: profile, seed: seed, worker: source == nil && tone == nil ? try worker() : nil,
+                                             ffmpeg: ffmpeg, retestSource: source, toneComparison: tone) {
+            print($0)
+        }
+        print("Open the blind player at \(player.path)")
     case "mix", "album":
         let flagsWithValue: Set = ["--profile", "--render", "--ffmpeg"]
         var folders: [String] = []

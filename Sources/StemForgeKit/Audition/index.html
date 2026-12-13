@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stem Forge Listening Test</title>
+<style>
+:root {
+    color-scheme: dark;
+    font: 16px/1.5 system-ui, sans-serif;
+    --background: #151718;
+    --panel: #1d2022;
+    --border: #393e40;
+    --ink: #edf2ef;
+    --muted: #aeb8b3;
+    --accent: #c9ef9a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--background); }
+main { width: min(100% - 2rem, 44rem); margin: clamp(2rem, 8vh, 5rem) auto; }
+h1 { margin: 0 0 .4rem; font-size: clamp(1.7rem, 6vw, 2.45rem); letter-spacing: -.035em; }
+p { margin: .4rem 0 1.25rem; color: var(--muted); }
+section { padding: clamp(1rem, 4vw, 1.55rem); background: var(--panel); border: 1px solid var(--border); border-radius: .85rem; }
+label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .35rem; }
+.filters { display: grid; gap: .75rem; grid-template-columns: 1.35fr 1fr 1fr; }
+select, button { font: inherit; color: var(--ink); background: var(--background); border: 1px solid var(--border); border-radius: .45rem; padding: .5rem .75rem; min-height: 2.75rem; }
+select { width: 100%; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled, select:disabled { opacity: .5; cursor: default; }
+button[aria-pressed="true"], #play { color: #172310; background: var(--accent); border-color: var(--accent); font-weight: 650; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.transport { display: grid; gap: .75rem; align-items: center; grid-template-columns: auto 1fr auto; margin: 1.35rem 0 .75rem; }
+#position { width: 100%; accent-color: var(--accent); }
+#time { font-variant-numeric: tabular-nums; min-width: 6.35rem; text-align: right; }
+.versions { display: grid; gap: .75rem; grid-template-columns: repeat(3, 1fr); }
+.versions button { min-height: 3.65rem; font-size: 1.2rem; }
+.status { min-height: 1.5em; margin: .65rem 0; font-size: .88rem; }
+.rating { border-top: 1px solid var(--border); margin-top: 1.15rem; padding-top: 1.15rem; }
+.rating label { color: var(--ink); }
+.ratings { display: flex; flex-wrap: wrap; gap: .75rem; }
+.ratings > div, .ratings > fieldset { flex: 1 1 12rem; }
+fieldset { min-width: 0; margin: 0; padding: .8rem; border: 1px solid var(--border); border-radius: .45rem; }
+legend { padding: 0 .25rem; font-weight: 650; }
+.scores { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .4rem .6rem; }
+.scores label { margin: 0; }
+.same { display: flex; align-items: center; gap: .45rem; margin: .55rem 0 0; min-height: 2rem; }
+.same input { accent-color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .9rem; }
+.actions #next { margin-left: auto; }
+#reveal-panel { margin-top: 1.5rem; }
+#answer { color: var(--accent); }
+small { color: var(--muted); }
+[hidden] { display: none !important; }
+@media (max-width: 520px) { .filters { grid-template-columns: 1fr 1fr; } .filters > div:first-child { grid-column: span 2; } }
+</style>
+<script src="trials.js"></script>
+</head>
+<body>
+<main>
+<h1>Stem Forge Listening Test</h1>
+<p id="instructions">Play the passage and switch between A, B and C. Choose the mix you’d most want to hear again.</p>
+<section aria-label="Blind comparison">
+    <div class="filters">
+        <div><label for="song">Song</label><select id="song"></select></div>
+        <div><label for="passage">Passage</label><select id="passage"></select></div>
+        <div><label for="playback">Playback simulation</label><select id="playback"></select></div>
+    </div>
+    <div class="transport">
+        <button id="play" type="button">Play</button>
+        <input id="position" type="range" min="0" max="10" step=".01" value="0" aria-label="Position in passage">
+        <span id="time">0.0 / 10.0 s</span>
+    </div>
+    <div class="versions" aria-label="Mix">
+        <button type="button" aria-pressed="true">A</button>
+        <button type="button" aria-pressed="false">B</button>
+        <button type="button" aria-pressed="false">C</button>
+    </div>
+    <p id="status" class="status" role="status"></p>
+    <p id="answer" hidden></p>
+    <div class="rating">
+        <div class="ratings" id="preference-ratings">
+            <div>
+                <label for="vote">Which mix do you prefer?</label>
+                <select id="vote">
+                    <option value="">Choose if you’re ready</option>
+                    <option value="A">A</option><option value="B">B</option><option value="C">C</option>
+                    <option value="tie">No preference</option>
+                </select>
+            </div>
+            <div>
+                <label for="character">Did it keep the song’s character?</label>
+                <select id="character" disabled>
+                    <option value="">Optional</option>
+                    <option value="yes">Yes</option><option value="mostly">Mostly</option><option value="no">No</option>
+                </select>
+            </div>
+        </div>
+        <div class="ratings" id="detailed-ratings" hidden>
+            <fieldset>
+                <legend>Clarity</legend>
+                <div class="scores">
+                    <label for="clarity-A">A</label><select id="clarity-A" aria-label="Clarity of mix A"></select>
+                    <label for="clarity-B">B</label><select id="clarity-B" aria-label="Clarity of mix B"></select>
+                    <label for="clarity-C">C</label><select id="clarity-C" aria-label="Clarity of mix C"></select>
+                </div>
+                <label class="same"><input type="checkbox" id="clarity-same"> No audible difference in clarity</label>
+            </fieldset>
+            <fieldset>
+                <legend>Song character</legend>
+                <div class="scores">
+                    <label for="character-A">A</label><select id="character-A" aria-label="Song character of mix A"></select>
+                    <label for="character-B">B</label><select id="character-B" aria-label="Song character of mix B"></select>
+                    <label for="character-C">C</label><select id="character-C" aria-label="Song character of mix C"></select>
+                </div>
+                <label class="same"><input type="checkbox" id="character-same"> No audible difference in character</label>
+            </fieldset>
+        </div>
+        <div class="actions">
+            <small id="count"></small>
+            <button type="button" id="next">Next passage</button>
+        </div>
+    </div>
+</section>
+<div class="actions" id="reveal-panel">
+    <button type="button" id="save">Download responses</button>
+    <button type="button" id="reveal">Reveal mixes</button>
+</div>
+<small>Space plays or pauses. Press A, B or C to switch without moving the playhead. Each passage loops.</small>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const letters = ["A", "B", "C"];
+const buttons = Array.from(document.querySelectorAll(".versions button"));
+const pack = window.auditionIndex;
+if (!pack || !pack.trials.length) {
+    $("status").textContent = "The listening data is missing. Open index.html from the complete audition folder.";
+    for (const control of document.querySelectorAll("button, select, input")) control.disabled = true;
+} else {
+    startSession();
+}
+
+function startSession() {
+    const trials = pack.trials;
+    const handoffFollowup = pack.ratingMode === "section-handoff-followup";
+    const stemEQ = pack.ratingMode === "section-handoff-stem-eq";
+    const sectionHandoff = pack.ratingMode === "section-handoff" || handoffFollowup || stemEQ;
+    const toneFollowup = pack.ratingMode === "tone-weaker-retest";
+    const toneComparison = toneFollowup || pack.ratingMode === "tone-comparison";
+    const detailed = sectionHandoff || toneComparison || pack.ratingMode === "clarity-character";
+    const ratingOptions = {
+        clarity: [["clear", "Easy to follow"], ["veiled", "Some details are harder to hear"],
+                  ["unclear", "Hard to follow"], ["unsure", "Can't tell"]],
+        character: toneComparison ? [["enhanced", "Character comes through more"], ["intact", "Keeps the song’s character"],
+                    ["changed", "Loses some character"], ["unsure", "Can't tell"]]
+            : [["intact", "Feels like the same song"], ["slightlyChanged", "Slightly changed"],
+                    ["changed", "Noticeably changed"], ["unsure", "Can't tell"]]
+    };
+    const metrics = Object.keys(ratingOptions);
+    if (detailed) {
+        $("instructions").textContent = stemEQ
+            ? "Listen to how the voice sits, how easily you can follow the keyboard melody, and whether the bass and kick stay distinct. Rate clarity and song character separately."
+            : sectionHandoff
+            ? "Listen to the handoff from the vocal to the instrument. Switch between A, B and C and rate how easy that handoff is to follow and how each mix keeps the song’s character."
+            : "Play the passage and switch between A, B and C. Rate clarity and song character separately. If they sound alike, choose No audible difference.";
+        $("preference-ratings").hidden = true;
+        $("detailed-ratings").hidden = false;
+        for (const metric of metrics) {
+            for (const letter of letters) {
+                $(metric + "-" + letter).replaceChildren(new Option("Choose a rating", ""),
+                    ...ratingOptions[metric].map(([value, label]) => new Option(label, value)));
+            }
+        }
+    }
+    const storageKey = "stem-forge-audition-" + pack.id;
+    let responses = {};
+    let revealed = false;
+    try {
+        const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+        responses = saved.responses || {};
+        revealed = Boolean(saved.revealed);
+    } catch {}
+    let trial, selected = 0, context, buffers, playing = false, firstStart = 0, offset = 0;
+    let sources = [], channels = [], generation = 0, loadTail = Promise.resolve();
+    let loading = false, scrubbing = false, answerKey;
+
+    function persist() {
+        try { localStorage.setItem(storageKey, JSON.stringify({ responses, revealed })); } catch {}
+    }
+    function options(control, choices, selectedValue) {
+        control.replaceChildren(...choices.map(value => new Option(value, value)));
+        if (choices.includes(selectedValue)) control.value = selectedValue;
+    }
+    const unique = values => [...new Set(values)];
+    const timeLabel = seconds => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
+    function refreshFilters(target) {
+        options($("song"), unique(trials.map(t => t.song)), target?.song || $("song").value);
+        const songTrials = trials.filter(t => t.song === $("song").value);
+        options($("passage"), unique(songTrials.map(t => t.passage)), target?.passage || $("passage").value);
+        const passageTrials = songTrials.filter(t => t.passage === $("passage").value);
+        options($("playback"), unique(passageTrials.map(t => t.playback)), target?.playback || $("playback").value);
+        loadTrial(passageTrials.find(t => t.playback === $("playback").value));
+    }
+
+    function showAnswers() {
+        const answer = answerKey?.[trial.id];
+        $("answer").hidden = !answer;
+        $("answer").textContent = answer ? answer.map((label, i) => letters[i] + " · " + label).join("   |   ") : "";
+    }
+    function refreshVote() {
+        const response = responses[trial.id];
+        let answered = Object.keys(responses).length;
+        if (detailed) {
+            for (const metric of metrics) {
+                const same = Boolean(response?.[metric]?.noAudibleDifference);
+                $(metric + "-same").checked = same;
+                $(metric + "-same").disabled = revealed;
+                for (const letter of letters) {
+                    const input = $(metric + "-" + letter);
+                    input.value = response?.[metric]?.ratings?.[letter] || "";
+                    input.disabled = same || revealed;
+                }
+            }
+            answered = Object.values(responses).filter(item => metrics.every(metric =>
+                item[metric]?.noAudibleDifference || letters.every(letter => item[metric]?.ratings?.[letter])
+            )).length;
+        } else {
+            $("vote").value = response?.choice || "";
+            $("character").value = response?.character || "";
+            $("vote").disabled = revealed;
+            $("character").disabled = revealed || !letters.includes(response?.choice);
+        }
+        $("count").textContent = answered + " of " + trials.length + " answered";
+        $("next").textContent = trials.indexOf(trial) === trials.length - 1 ? "First trial" : "Next trial";
+    }
+    function saveMetric(metric, value) {
+        if (revealed) return;
+        const response = responses[trial.id] || { blind: true };
+        if (value) response[metric] = value;
+        else delete response[metric];
+        if (metrics.some(key => response[key])) responses[trial.id] = response;
+        else delete responses[trial.id];
+        persist();
+        refreshVote();
+    }
+    function showPassage() {
+        $("status").textContent = "Passage starts at " + timeLabel(trial.start) + " in the song.";
+    }
+    function loadTrial(target) {
+        if (trial === target) return;
+        stopAudio();
+        trial = target;
+        generation++;
+        loading = false;
+        buffers = undefined;
+        offset = 0;
+        choose(0);
+        $("position").max = trial.seconds;
+        showPassage();
+        refreshVote();
+        showAnswers();
+    }
+    function loadScript(path, property) {
+        return new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = path;
+            script.onload = () => {
+                const value = window[property];
+                delete window[property];
+                script.remove();
+                if (value) resolve(value);
+                else reject(new Error("Missing " + path));
+            };
+            script.onerror = () => {
+                script.remove();
+                reject(new Error("Could not read " + path));
+            };
+            document.head.append(script);
+        });
+    }
+    function nowAt() {
+        if (!playing) return offset;
+        return (offset + Math.max(0, context.currentTime - firstStart)) % buffers[0].duration;
+    }
+    function stopAudio() {
+        offset = nowAt();
+        for (const source of sources) { source.stop(); source.disconnect(); }
+        for (const channel of channels) channel.disconnect();
+        sources = [];
+        channels = [];
+        playing = false;
+        $("play").textContent = "Play";
+    }
+    function beginAudio() {
+        firstStart = context.currentTime + 0.045;
+        sources = buffers.map((buffer, i) => {
+            const source = context.createBufferSource();
+            const volume = context.createGain();
+            source.buffer = buffer;
+            source.loop = true;
+            volume.gain.value = Number(selected === i);
+            source.connect(volume).connect(context.destination);
+            channels.push(volume);
+            source.start(firstStart, offset % buffer.duration);
+            return source;
+        });
+        playing = true;
+        $("play").textContent = "Pause";
+    }
+    async function playPause() {
+        if (playing) { stopAudio(); return; }
+        if (loading) return;
+        const id = trial.id, request = generation;
+        loading = true;
+        $("status").textContent = "Loading audio…";
+        try {
+            context ||= new (window.AudioContext || window.webkitAudioContext)();
+            await context.resume();
+            if (request !== generation) return;
+            if (!buffers) {
+                // Script loading also works directly from a local folder. Queue reads with the shared data slot.
+                const read = loadTail.then(() => loadScript("audio/" + id + ".js", "auditionAudio"));
+                loadTail = read.then(() => {}, () => {});
+                const encoded = await read;
+                if (request !== generation) return;
+                const decoded = await Promise.all(encoded.map(value =>
+                    context.decodeAudioData(Uint8Array.from(atob(value), char => char.charCodeAt(0)).buffer)
+                ));
+                if (request !== generation) return;
+                if (decoded.length !== 3 || !decoded.every(b => b.length === decoded[0].length)) {
+                    throw new Error("Unaligned trial audio");
+                }
+                buffers = decoded;
+            }
+            showPassage();
+            beginAudio();
+        } catch {
+            if (request === generation) $("status").textContent = "Audio could not play. Keep index.html beside its audio folder and try again.";
+        } finally {
+            if (request === generation) loading = false;
+        }
+    }
+    function choose(index) {
+        selected = index;
+        buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+        if (!playing) return;
+        const time = Math.max(context.currentTime, firstStart);
+        channels.forEach((channel, i) => {
+            if (channel.gain.cancelAndHoldAtTime) channel.gain.cancelAndHoldAtTime(time);
+            else {
+                const value = channel.gain.value;
+                channel.gain.cancelScheduledValues(time);
+                channel.gain.setValueAtTime(value, time);
+            }
+            channel.gain.linearRampToValueAtTime(Number(i === index), time + 0.018);
+        });
+    }
+    function tick() {
+        const at = nowAt();
+        if (!scrubbing) $("position").value = at;
+        $("time").textContent = at.toFixed(1) + " / " + trial.seconds.toFixed(1) + " s";
+        requestAnimationFrame(tick);
+    }
+
+    for (const id of ["song", "passage", "playback"]) $(id).addEventListener("change", () => refreshFilters());
+    buttons.forEach((button, i) => button.addEventListener("click", () => choose(i)));
+    $("play").addEventListener("click", playPause);
+    $("position").addEventListener("input", () => {
+        const wasPlaying = playing;
+        stopAudio();
+        offset = Number($("position").value);
+        if (wasPlaying) beginAudio();
+    });
+    $("position").addEventListener("pointerdown", () => { scrubbing = true; });
+    for (const event of ["pointerup", "pointercancel"]) {
+        window.addEventListener(event, () => { scrubbing = false; });
+    }
+    $("vote").addEventListener("change", () => {
+        const choice = $("vote").value;
+        if (choice) responses[trial.id] = { choice, blind: !revealed };
+        else delete responses[trial.id];
+        persist();
+        refreshVote();
+    });
+    $("character").addEventListener("change", () => {
+        const response = responses[trial.id];
+        if (!response || revealed) return;
+        if ($("character").value) response.character = $("character").value;
+        else delete response.character;
+        persist();
+    });
+    if (detailed) {
+        for (const metric of metrics) {
+            $(metric + "-same").addEventListener("change", event => {
+                saveMetric(metric, event.target.checked ? { noAudibleDifference: true } : undefined);
+            });
+            for (const letter of letters) {
+                $(metric + "-" + letter).addEventListener("change", event => {
+                    const ratings = { ...responses[trial.id]?.[metric]?.ratings };
+                    if (event.target.value) ratings[letter] = event.target.value;
+                    else delete ratings[letter];
+                    saveMetric(metric, Object.keys(ratings).length ? { ratings } : undefined);
+                });
+            }
+        }
+    }
+    $("next").addEventListener("click", () => {
+        refreshFilters(trials[(trials.indexOf(trial) + 1) % trials.length]);
+    });
+    $("save").addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify({ packID: pack.id, ratingMode: pack.ratingMode, responses }, null, 2)],
+            { type: "application/json" });
+        const handle = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = handle;
+        link.download = toneFollowup ? "stem-forge-tone-followup-responses.json"
+            : toneComparison ? "stem-forge-tone-wand-responses.json"
+            : stemEQ ? "stem-forge-stem-eq-responses.json"
+            : handoffFollowup ? "stem-forge-handoff-round-two-responses.json"
+            : sectionHandoff ? "stem-forge-section-aware-responses.json"
+            : detailed ? "stem-forge-eq-retest-responses.json" : "stem-forge-listening-responses.json";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(handle), 1000);
+    });
+    async function reveal() {
+        $("reveal").disabled = true;
+        try {
+            answerKey ||= await loadScript("reveal.js", "auditionKey");
+            revealed = true;
+            persist();
+            $("reveal").textContent = "Mixes revealed";
+            refreshVote();
+            showAnswers();
+        } catch {
+            $("status").textContent = "The answer key could not be opened.";
+            $("reveal").disabled = false;
+        }
+    }
+    $("reveal").addEventListener("click", reveal);
+    document.addEventListener("keydown", event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.repeat ||
+            ["INPUT", "SELECT"].includes(event.target.tagName)) return;
+        const index = letters.indexOf(event.key.toUpperCase());
+        if (index >= 0) choose(index);
+        if (event.key === " " && event.target.tagName !== "BUTTON") {
+            event.preventDefault();
+            playPause();
+        }
+    });
+    refreshFilters(trials[0]);
+    if (revealed) reveal();
+    requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

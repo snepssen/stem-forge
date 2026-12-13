@@ -331,10 +331,10 @@ public enum AutoMix {
         return ((start * 10).rounded() / 10, len)
     }
 
-    /// Renders through the project's mixer with `settings`; nil range = the whole song.
-    static func render(_ project: Project, _ settings: MixSettings, from: Double = 0, seconds: Double? = nil) -> StereoBuffer {
-        let m = project.mixer
-        settings.apply(to: m, groups: project.file.stems.map(\.group))
+    /// Renders on Auto-Mix's private engine with `settings`.
+    private static func render(_ m: Mixer, groups: [String], _ settings: MixSettings, from: Double = 0,
+                               seconds: Double? = nil) -> StereoBuffer {
+        settings.apply(to: m, groups: groups)
         let start = Int(from * m.sampleRate)
         let n = seconds.map { min(Int($0 * m.sampleRate), m.length - start) } ?? m.length
         m.reset(playhead: start)
@@ -364,19 +364,21 @@ public enum AutoMix {
 
     public static func prepare(_ project: Project, worker: WorkerClient, tmp: URL) throws -> Prepared {
         let a = try project.loadAnalysis()
-        let (s, log) = rules(analysis: a, groups: project.file.stems.map(\.group))
+        let groups = project.file.stems.map(\.group)
+        let (s, log) = rules(analysis: a, groups: groups)
         let ex = excerpt(a)
-        let r = try measure(worker, render(project, s, from: ex.start, seconds: ex.length), ffmpeg: nil, codec: false, tmp: tmp)
+        let m = Mixer(sharing: project.mixer)
+        let r = try measure(worker, render(m, groups: groups, s, from: ex.start, seconds: ex.length), ffmpeg: nil, codec: false, tmp: tmp)
         let spec = r["spectrum"] as? [String: Any]
         let hz = (spec?["hz"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } ?? []
         let db = (spec?["db"] as? [Any])?.map { ($0 as? NSNumber)?.doubleValue } ?? []
         return Prepared(analysis: a, settings: s, decisions: log, slope: slope(hz: hz, db: db) ?? targetSlope)
     }
 
-    /// The whole auto-mix for one project. Writes mix.json and returns it.
+    /// The whole auto-mix for one project. Auditions can render the same plan without saving it.
     @discardableResult
     public static func run(_ project: Project, worker: WorkerClient, ffmpeg: String?, profile: LoudnessProfile,
-                           album: MixPlan.AlbumTone? = nil, prepared: Prepared? = nil,
+                           album: MixPlan.AlbumTone? = nil, prepared: Prepared? = nil, savePlan: Bool = true,
                            progress: (Double, String) -> Void = { _, _ in }, log: (String) -> Void = { _ in }) throws -> MixPlan {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("stemforge-mix-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -386,6 +388,9 @@ public enum AutoMix {
         let prep = try prepared ?? prepare(project, worker: worker, tmp: tmp)
         let a = prep.analysis
         let groups = project.file.stems.map(\.group)
+        // Auto-Mix and the audio callback can run concurrently over the same stems.
+        // Their engines must have separate playheads, filter state and scratch buffers.
+        let mixer = Mixer(sharing: project.mixer)
         let target = album?.slopeDBPerOctave ?? targetSlope
         let ex = excerpt(a)
         var codecCheck: MixPlan.CodecCheck?
@@ -414,8 +419,8 @@ public enum AutoMix {
             var plateau: Double?          // the most the limiter gives at this ceiling, when the target is beyond it
             var fastRelease = (settings.master.limiter?.releaseMS ?? 120) < 120
             func renderAndMeasure() -> Double? {
-                let out = render(project, settings)
-                stats = project.mixer.masterStats
+                let out = render(mixer, groups: groups, settings)
+                stats = mixer.masterStats
                 measured = Loudness.measure(out)
                 return measured.integratedLUFS
             }
@@ -500,8 +505,8 @@ public enum AutoMix {
                 without.master.compressor = with.master.compressor
                 without.master.limiter = with.master.limiter
                 without.master.driveDB = with.master.driveDB
-                let rw = try measure(worker, render(project, with, from: ex.start, seconds: ex.length), ffmpeg: ffmpeg, codec: true, codecs: profile.checkedCodecs, tmp: tmp)
-                let ro = try measure(worker, render(project, without, from: ex.start, seconds: ex.length), ffmpeg: ffmpeg, codec: true,
+                let rw = try measure(worker, render(mixer, groups: groups, with, from: ex.start, seconds: ex.length), ffmpeg: ffmpeg, codec: true, codecs: profile.checkedCodecs, tmp: tmp)
+                let ro = try measure(worker, render(mixer, groups: groups, without, from: ex.start, seconds: ex.length), ffmpeg: ffmpeg, codec: true,
                                      codecs: profile.checkedCodecs, tmp: tmp)
                 func codecs(_ r: [String: Any], _ key: String) -> [String: Double?] {
                     var out: [String: Double?] = [:]
@@ -515,8 +520,8 @@ public enum AutoMix {
                 rounds.append(.init(trebleScale: trebleScale, withMoves: dw, withoutMoves: dwo, preEchoWith: pw, preEchoWithout: pwo,
                                     truePeakWith: codecs(rw, "true_peak_dbtp")))
                 var worse: [String] = []
-                for (id, d) in dw {
-                    guard let d, let o = dwo[id] ?? nil else { continue }
+                for id in dw.keys.sorted() {
+                    guard let d = dw[id] ?? nil, let o = dwo[id] ?? nil else { continue }
                     if d > o + 0.5 { worse.append("\(codecName(id)) codec noise \(f(o)) → \(f(d)) dB") }
                     if let p = pw[id] ?? nil, let po = pwo[id] ?? nil, p > po + 0.05 {
                         worse.append("\(codecName(id)) pre-echo on \(pct(po)) → \(pct(p)) of hits")
@@ -572,10 +577,10 @@ public enum AutoMix {
         }
         decisions.append(MixDecision(id: "master.result.\(decisions.count)", target: "master", control: "result",
             text: "Result: \(f(after.integratedLUFS ?? 0)) LUFS (was \(f(before.integratedLUFS ?? 0))), true peak \(f(after.truePeakDBTP ?? 0)) dBTP (was \(f(before.truePeakDBTP ?? 0))), loudness range \(f(after.lraLU ?? 0)) LU (was \(f(before.lraLU ?? 0)))."))
-        progress(0.98, "Saving")
+        progress(0.98, savePlan ? "Saving" : "Finishing")
         let plan = MixPlan(analysisKey: a.key, profile: profile, settings: settings, decisions: decisions,
                            before: before, after: after, codecCheck: codecCheck, album: album)
-        try project.save(mix: plan)
+        if savePlan { try project.save(mix: plan) }
         for d in decisions { log(d.text) }
         return plan
     }

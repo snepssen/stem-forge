@@ -5,6 +5,34 @@ import SFCore
 
 /// Phase 4's helpers: the fast render, holding the target, presets, the spectrum.
 @Suite struct PreviewTests {
+    @Test func onlyTheLatestDeskRequestRunsAndPublishes() {
+        let queue = LatestPreviewWork(label: "stemforge.tests.preview-work")
+        let started = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        queue.submit { request -> Int in
+            started.signal()
+            _ = release.wait(timeout: .now() + 5)
+            #expect(request.isCancelled)
+            return 1
+        } completion: { _, _ in
+            Issue.record("A superseded running request published a result")
+        }
+        #expect(started.wait(timeout: .now() + 5) == .success)
+        queue.submit { _ in
+            Issue.record("A superseded queued request ran")
+            return 2
+        } completion: { _, _ in
+            Issue.record("A superseded queued request published a result")
+        }
+        queue.submit { _ in 3 } completion: { request, result in
+            #expect(!request.isCancelled)
+            #expect((try? result.get()) == 3)
+            finished.signal()
+        }
+        release.signal()
+        #expect(finished.wait(timeout: .now() + 5) == .success)
+    }
+
     static func project() -> (mixer: Mixer, groups: [String]) {
         let mixer = Mixer(sampleRate: 48000)
         var names: [String] = []

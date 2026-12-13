@@ -40,7 +40,7 @@ def measure_file(path, ffmpeg=None, codec=False, codecs=None):
     return out
 
 
-def codec_roundtrip(path, out, codec, ffmpeg):
+def codec_roundtrip(path, out, codec, ffmpeg, timeout=900):
     """Phase 4's codec preview: encode a rendered master with the user's
     ffmpeg, decode it, line it up with the original sample for sample (the
     encoder's priming delay removed) and write it as a float WAV of the same
@@ -53,7 +53,7 @@ def codec_roundtrip(path, out, codec, ffmpeg):
         raise ValueError(f"unknown codec {codec}")
     _, label, enc, ext = table[codec]
     with tempfile.TemporaryDirectory() as tmp:
-        y, size = A._roundtrip(ffmpeg, path, rate, enc, ext, tmp)
+        y, size = A._roundtrip(ffmpeg, path, rate, enc, ext, tmp, timeout=timeout)
     d = A._align(x, y, rate)
     y = y[:, d:] if d >= 0 else np.pad(y, ((0, 0), (-d, 0)))
     n = x.shape[1]

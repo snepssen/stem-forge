@@ -11,19 +11,55 @@ extension AppModel {
     var groups: [String] { project?.file.stems.map(\.group) ?? [] }
 
     func projectChanged() {
-        measureTask?.cancel()
+        closeToneComparison()
+        toneDesk.projectChanged()
+        applyToneToMaster = false
+        resetPreviewWork()
         fastRender = nil
-        codec = .none
         soloed = []
         overview = []
         meterReading = MeterReading()
         spectrumPre = []; spectrumPost = []
         deskSelection = "master"
         guard let p = project else { return }
+        p.mixer.setTone(tone)
         Task {
             let o = await Task.detached { p.mixer.overview(buckets: 1600) }.value
             if project === p { overview = o }
         }
+    }
+
+    func selectTone(_ preset: MixPreset) {
+        if let selected = toneDesk.select(preset, bypass: tone.bypass) { tone = selected }
+    }
+
+    func editTone(_ edit: (inout WholeMixTone) -> Void) {
+        var edited = tone
+        edit(&edited)
+        guard edited != tone else { return }
+        toneDesk.noteEdit()
+        tone = edited
+    }
+
+    func resetTone() {
+        if let flat = toneDesk.presets.first(where: { $0.id == "flat" }) { selectTone(flat) }
+    }
+
+    func saveTonePreset(_ name: String) {
+        do {
+            try toneDesk.save(tone, named: name)
+            objectWillChange.send()
+        } catch {
+            alert = .init(title: "Couldn’t save Tone preset", message: error.localizedDescription)
+        }
+    }
+
+    func resetPreviewWork() {
+        measureTask?.cancel()
+        measureWork.cancel()
+        codecWork.cancel()
+        measuring = false
+        codec = .none
     }
 
     // MARK: Listening
@@ -45,6 +81,7 @@ extension AppModel {
     }
 
     func setListen(_ source: ListenSource) {
+        if listen != source { closeToneComparison() }
         listen = source
         if source == .codec, !codecReady, codecPreparing == nil { prepareCodec() }
         applyListening()
@@ -63,9 +100,9 @@ extension AppModel {
 
     func applyListening() {
         guard let p = project else { return }
-        var settings = mix?.settings ?? MixSettings()
-        for g in effectiveMutes { settings.stems[g, default: .init()].mute = true }
-        settings.apply(to: p.mixer, groups: groups)
+        let configuration = toneComparisonConfiguration
+        if let toneConfiguration, toneConfiguration != configuration { closeToneComparison() }
+        configuration.settings.apply(to: p.mixer, groups: groups)
         let g = matchGainDB
         switch listen {
         case .processed: p.mixer.setListen(.processed, gainDB: g.processed)
@@ -74,7 +111,7 @@ extension AppModel {
             if codecReady && p.mixer.hasAlt { p.mixer.setListen(.alt, gainDB: g.codec) }
             else { p.mixer.setListen(.processed, gainDB: g.processed) }
         }
-        p.mixer.setMonitor(MonitorSim.named(simID).core)
+        p.mixer.setMonitor(configuration.monitor.core)
         updateTap()
     }
 
@@ -102,36 +139,35 @@ extension AppModel {
 
     func prepareCodec() {
         guard let p = project, let plan = mix else { return }
-        guard let ff = FFmpegInfo.find(preferred: ffmpegPath)?.path else {
-            codec = .failed("The codec preview needs ffmpeg (Components → Tools).")
-            return
-        }
-        let id = codecID, settings = plan.settings
+        let id = codecID, settings = plan.settings, preferred = ffmpegPath
         let name = CodecPreview.codecs.first { $0.id == id }?.name ?? id
-        let renderer = renderer(for: p)
         codec = .preparing(name)
-        Task {
-            do {
-                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("stemforge-codec-\(ProcessInfo.processInfo.processIdentifier)")
-                let r = try await withWorker { w in
-                    try CodecPreview.make(renderer.render(settings).buffer, codec: id, worker: w, ffmpeg: ff, tmp: tmp)
+        applyListening()
+        codecWork.submit(delay: .milliseconds(180)) { request in
+            try CodecPreview.make(p, settings: settings, codec: id, preferredFFmpeg: preferred, request: request)
+        } completion: { [weak self] request, result in
+            Task { @MainActor in
+                guard let self, !request.isCancelled, self.project === p, self.codecID == id else { return }
+                switch result {
+                case .success(let r):
+                    let wasPlaying = self.playing
+                    self.stop()
+                    if wasPlaying { self.playhead = Double(p.mixer.playhead) / Double(max(1, p.mixer.length)) }
+                    p.mixer.setAlt(r.buffer)
+                    self.codec = .ready(codec: id, settings: settings, lufs: r.integratedLUFS, truePeak: r.truePeakDBTP, kbps: r.kbps)
+                    self.applyListening()
+                    if wasPlaying { self.play() }
+                case .failure(let error):
+                    self.codec = .failed("\(error)")
                 }
-                guard project === p else { return }
-                let wasPlaying = playing
-                stop()
-                p.mixer.setAlt(r.buffer)
-                codec = .ready(codec: id, settings: settings, lufs: r.integratedLUFS, truePeak: r.truePeakDBTP, kbps: r.kbps)
-                applyListening()
-                if wasPlaying { play() }
-            } catch {
-                if project === p { codec = .failed("\(error)") }
             }
         }
     }
 
     func setCodec(_ id: String) {
+        guard id != codecID else { return }
         codecID = id
-        if listen == .codec || codecReady { prepareCodec() }
+        if listen == .codec || codecReady || codecPreparing != nil { prepareCodec() }
     }
 
     // MARK: Editing
@@ -203,30 +239,33 @@ extension AppModel {
     /// After a pause in the changes: save, then measure the song again (and,
     /// holding the target, set the drive), in the background.
     func scheduleRemeasure() {
-        editGeneration += 1
-        let gen = editGeneration
+        measureWork.cancel()
         measureTask?.cancel()
         measureTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)
-            guard let self, !Task.isCancelled, gen == self.editGeneration, let p = self.project, let plan = self.mix else { return }
+            guard let self, !Task.isCancelled, let p = self.project, let plan = self.mix else { return }
             try? p.save(mix: plan)
             self.measuring = true
             let r = self.renderer(for: p)
             let hold = self.holdTarget, target = plan.profile.integratedLUFS, settings = plan.settings
-            let (drive, loudness) = await Task.detached { () -> (Double, Loudness) in
+            self.measureWork.submit { request -> (Double, Loudness) in
                 if hold {
-                    let fit = LoudnessFit.fit(settings, target: target, renderer: r)
+                    let fit = LoudnessFit.fit(settings, target: target, renderer: r, cancelled: { request.isCancelled })
                     return (fit.driveDB, fit.render.loudness)
                 }
                 return (settings.master.driveDB, r.render(settings).loudness)
-            }.value
-            guard gen == self.editGeneration, self.project === p, var now = self.mix else { return }
-            now.settings.master.driveDB = drive
-            now.after = loudness
-            self.mix = now
-            self.measuring = false
-            self.applyListening()
-            try? p.save(mix: now)
+            } completion: { [weak self] request, result in
+                Task { @MainActor in
+                    guard let self, !request.isCancelled, self.project === p else { return }
+                    self.measuring = false
+                    guard var now = self.mix, now.settings == settings, let (drive, loudness) = try? result.get() else { return }
+                    now.settings.master.driveDB = drive
+                    now.after = loudness
+                    self.mix = now
+                    self.applyListening()
+                    try? p.save(mix: now)
+                }
+            }
         }
     }
 
@@ -249,7 +288,7 @@ extension AppModel {
 
     func setHoldTarget(_ on: Bool) {
         holdTarget = on
-        if on { scheduleRemeasure() }
+        scheduleRemeasure()
     }
 
     /// A mix without the auto-mix: every processor off, then by hand.

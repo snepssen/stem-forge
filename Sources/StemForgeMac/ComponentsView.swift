@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 import StemForgeKit
 
@@ -274,55 +273,65 @@ struct ComparisonChart: View {
     let models: [ModelInfo]
     let category: ComponentCategory
 
-    struct Bar: Identifiable {
-        var name: String
-        var value: Double
-        var label: String
-        var active: Bool
-        var id: String { name }
-    }
-
-    var quality: [Bar] {
-        models.map { m in
-            Bar(name: m.shortName, value: m.mainScore ?? 0,
-                label: m.mainScore.map { String(format: "%.1f dB", $0) } ?? "not measured", active: model.inUse(m))
-        }
-    }
-    var speed: [Bar] {
-        models.map { m in
-            Bar(name: m.shortName, value: m.speed ?? 0,
-                label: m.speed.map { String(format: "%.2g×", $0) } ?? "not measured", active: model.inUse(m))
-        }
-    }
-
     var body: some View {
-        GroupBox {
-            HStack(alignment: .top, spacing: 24) {
-                chart(title: category == .vocals ? "Vocal quality" : "Quality (drums, bass, other)",
-                      caption: "dB, higher is better", bars: quality)
-                chart(title: "Speed", caption: "× real time, higher is faster", bars: speed)
+        if !models.isEmpty {
+            let quality = category == .vocals ? "Vocal quality" : "Instrumental quality"
+            let maxQuality = max(1, models.compactMap(\.mainScore).max() ?? 1)
+            let maxSpeed = max(0.01, models.compactMap(\.speed).max() ?? 1)
+            GroupBox {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
+                    GridRow(alignment: .top) {
+                        Text("Model").font(.headline)
+                        heading(quality, unit: "dB, higher is better")
+                        heading("Speed", unit: "× real time")
+                    }
+                    ForEach(models) { item in
+                        let active = model.inUse(item)
+                        GridRow(alignment: .top) {
+                            Text(item.shortName)
+                                .font(.callout.weight(active ? .semibold : .regular))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(minWidth: 96, maxWidth: .infinity, alignment: .leading)
+                            metric(item.mainScore, maximum: maxQuality, format: "%.1f dB",
+                                   label: quality, active: active)
+                            metric(item.speed, maximum: maxSpeed, format: "%.2g×",
+                                   label: "Speed", active: active)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(6)
             }
-            .padding(6)
         }
     }
 
-    func chart(title: String, caption: String, bars: [Bar]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func heading(_ title: String, unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.headline)
-            Text(caption).font(.caption).foregroundStyle(.secondary)
-            Chart(bars) { b in
-                BarMark(x: .value(title, b.value), y: .value("Model", b.name))
-                    .foregroundStyle(b.active ? category.color : Color.secondary.opacity(0.45))
-                    .annotation(position: .trailing) {
-                        Text(b.label).font(.caption2).foregroundStyle(.secondary)
-                    }
-            }
-            .chartXAxis(.hidden)
-            .chartXScale(domain: 0...((bars.map(\.value).max() ?? 1) * 1.35))
-            .frame(height: CGFloat(bars.count) * 30 + 10)
-            .accessibilityLabel("\(title), \(caption)")
+            Text(unit).font(.caption).foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func metric(_ value: Double?, maximum: Double, format: String, label: String, active: Bool) -> some View {
+        let text = value.map { String(format: format, $0) } ?? "Not measured"
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(text)
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(value == nil ? .secondary : .primary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let value {
+                GeometryReader { geometry in
+                    Capsule()
+                        .fill(active ? category.color : Color.secondary.opacity(0.45))
+                        .frame(width: geometry.size.width * min(1, max(0, value / maximum)), height: 7)
+                }
+                .frame(height: 7)
+                .accessibilityHidden(true)
+            }
+        }
+        .frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel("\(label), \(text)")
     }
 }
 

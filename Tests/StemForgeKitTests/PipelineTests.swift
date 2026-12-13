@@ -60,8 +60,10 @@ import Testing
 
         // Phase 3: the auto-mix on the same project, for two profiles, twice.
         let worker = try WorkerClient(python: py, script: script)
+        project.mixer.reset(playhead: 257)
         for profile in [LoudnessProfile.named("youtube")!, LoudnessProfile.named("car")!] {
             let plan = try AutoMix.run(project, worker: worker, ffmpeg: nil, profile: profile)
+            #expect(project.mixer.playhead == 257)
             let lufs = try #require(plan.after.integratedLUFS)
             // Either on target, or below it with the log saying the song tops out there.
             let toppedOut = plan.decisions.contains { $0.text.contains("can't be reached") }

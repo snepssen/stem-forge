@@ -126,7 +126,10 @@ _SUNO_NAME = re.compile(r"^\s*\d+\s+")
 def ingest(params, progress, log):
     """Mode B. params: stems_dir, project_dir, original? (the full mix, optional)."""
     folder = Path(params["stems_dir"])
-    files = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".wav" and not p.name.startswith("."))
+    original = params.get("original")
+    files = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".wav" and not p.name.startswith(".") and p.is_file())
+    if original:
+        files = [p for p in files if not p.samefile(original)]
     if not files:
         raise ValueError(f"no WAV files in {folder}")
     if len(files) > 12:
@@ -142,12 +145,26 @@ def ingest(params, progress, log):
         stems[name] = a
         n = max(n, a.shape[1])
         progress(0.8 * (i + 1) / len(files))
-    original = params.get("original")
+    alignment = None
     if original:
         mix, r = wavio.read_stereo(original)
         if r != rate:
             raise ValueError(f"the original is {r} Hz, the stems are {rate} Hz")
-        if abs(mix.shape[1] - n) > rate // 10:
+        gap = n - mix.shape[1]
+        if rate * 0.02 <= gap <= rate * 2:
+            from .alignment import extra_span, remove_span
+
+            total = np.zeros((2, n), dtype=np.float32)
+            for a in stems.values():
+                total[:, :a.shape[1]] += a
+            splice = extra_span(total, mix, rate)
+            if splice is not None:
+                start, frames = splice
+                stems = {k: remove_span(v, start, frames, mix.shape[1], rate) for k, v in stems.items()}
+                alignment = {"start_frame": start, "removed_frames": frames}
+                log(f"Aligned stems to the master: removed {frames / rate * 1000:.1f} ms of extra stem audio "
+                    f"at {start / rate:.2f} s before building the residual.")
+        if alignment is None and abs(gap) > rate // 10:
             log(f"Note: the original is {mix.shape[1] / rate:.2f} s and the stems {n / rate:.2f} s; "
                 "the residual will carry the difference.")
         n = mix.shape[1]
@@ -162,5 +179,8 @@ def ingest(params, progress, log):
     progress(1.0)
     log(f"Read {len(files)} stems from {folder.name}" + (" and the original mix." if original else
         "; no original given, so the original is taken to be the sum of all stems."))
-    return {"mode": "ingest", "rate": rate, "frames": n, "input": str(folder), "original": original,
-            "stems": out, "cache_dir": str(cache)}
+    manifest = {"mode": "ingest", "rate": rate, "frames": n, "input": str(folder), "original": original,
+                "stems": out, "cache_dir": str(cache)}
+    if alignment is not None:
+        manifest["alignment"] = alignment
+    return manifest

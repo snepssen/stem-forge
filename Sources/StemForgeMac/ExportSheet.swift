@@ -33,7 +33,8 @@ extension AppModel {
     }
 
     var exportOptions: ExportOptions {
-        ExportOptions(stems: exportStems, stemFormat: exportStemFormat, youtube: exportYouTube)
+        ExportOptions(stems: exportStems, stemFormat: exportStemFormat, youtube: exportYouTube,
+                      wholeMixTone: applyToneToMaster ? tone : nil)
     }
 
     /// Asks where (a save panel named "<title> (Stem Forge export)"), then exports.
@@ -124,10 +125,23 @@ extension AppModel {
                 let core = man.coreVersion == AppPaths.coreVersion ? "" : " It was exported by \(man.coreVersion); this is \(AppPaths.coreVersion), so the render may differ."
                 alert = .init(title: "Use the exported mix?",
                               message: "The project’s mix has changed since “\(url.lastPathComponent)” was exported. Use the mix as it was exported? You can undo it.\(core)",
-                              confirm: "Use Exported Mix", action: { [weak self] in self?.restoreMix(man.mix) })
+                              confirm: "Use Exported Mix", action: { [weak self] in
+                                  self?.restoreMix(man.mix)
+                                  self?.restoreExportTone(man.options.wholeMixTone)
+                              })
+            } else {
+                restoreExportTone(man.options.wholeMixTone)
             }
         } catch {
             alert = .init(title: "Can’t open this export", message: "\(error)")
+        }
+    }
+
+    private func restoreExportTone(_ exported: WholeMixTone?) {
+        applyToneToMaster = exported != nil
+        if let exported {
+            toneDesk.useCustom(label: "Exported Tone")
+            tone = exported.forMaster
         }
     }
 
@@ -171,10 +185,19 @@ struct ExportSheet: View {
                 LabeledContent("Master") {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("24-bit WAV, \(rate) Hz")
-                        if let p = plan {
+                        if model.applyToneToMaster {
+                            Text("Original loudness, subject to true-peak headroom")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else if let p = plan {
                             Text("\(p.profile.name): \(dB(p.after.integratedLUFS, unit: "LUFS")), \(dB(p.after.truePeakDBTP, unit: "dBTP"))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                }
+                if WholeMixTone.available {
+                    Toggle(isOn: $model.applyToneToMaster) {
+                        Text("Apply to Master")
+                        Text("Export the Whole-Mix Tone settings. Listening bypass can stay on.")
                     }
                 }
                 Toggle(isOn: $model.exportStems) {
@@ -210,7 +233,8 @@ struct ExportSheet: View {
 
     var youtubeNote: String {
         let same = plan.map { abs($0.profile.integratedLUFS + 14) < 0.01 && abs(($0.settings.master.limiter?.ceilingDBTP ?? 0) + 1) < 0.01 } ?? false
-        let what = same ? "The master is already set for YouTube (−14 LUFS, −1 dBTP)." : "The same mix, with the master set for YouTube (−14 LUFS, −1 dBTP)."
+        let what = model.applyToneToMaster ? "Includes Tone and targets −14 LUFS with a −1 dBTP ceiling."
+            : same ? "The master is already set for YouTube (−14 LUFS, −1 dBTP)." : "The same mix, with the master set for YouTube (−14 LUFS, −1 dBTP)."
         let ff = !model.ffmpegChecked ? "" : model.ffmpeg == nil
             ? " ffmpeg wasn’t found, so the report can’t predict the encodes (choose it in Components)."
             : " The report predicts loudness and peaks after AAC and Opus, through your ffmpeg."
@@ -246,6 +270,9 @@ struct ExportSheet: View {
             }
         }
         .font(.callout)
+        if let tone = man.masterTone {
+            Text(tone.summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         if let y = man.youtube, !y.encodes.isEmpty {
             GroupBox("On YouTube") {
                 VStack(alignment: .leading, spacing: 4) {

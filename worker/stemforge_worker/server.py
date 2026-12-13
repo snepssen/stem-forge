@@ -148,7 +148,7 @@ def m_codec_roundtrip(p, ctx):
     """Phase 4: a rendered master through one codec and back, aligned.
     params: path, out, codec (aac_128 | opus_160 | mp3_320), ffmpeg"""
     from . import measure
-    return measure.codec_roundtrip(p["path"], p["out"], p["codec"], p["ffmpeg"])
+    return measure.codec_roundtrip(p["path"], p["out"], p["codec"], p["ffmpeg"], timeout=p.get("timeout", 900))
 
 
 def m_analyze_wav(p, ctx):

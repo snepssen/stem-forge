@@ -19,7 +19,8 @@ func beginExport() {
 extension Model {
     func export(to folder: URL) {
         guard let p = project, let plan = mix else { return }
-        let options = ExportOptions(stems: prefs.exportStems, stemFormat: prefs.exportStemFormat, youtube: prefs.exportYouTube)
+        let options = ExportOptions(stems: prefs.exportStems, stemFormat: prefs.exportStemFormat, youtube: prefs.exportYouTube,
+                                    wholeMixTone: applyToneToMaster ? tone : nil)
         let ff = ffmpegPath
         let flag = CancelFlag()
         exportCancel = flag
@@ -68,7 +69,12 @@ extension Model {
                 let core = man.coreVersion == AppPaths.coreVersion ? "" : " It was exported by \(man.coreVersion); this is \(AppPaths.coreVersion), so the render may differ."
                 confirm("Use the exported mix?",
                         "The project’s mix has changed since “\(url.lastPathComponent)” was exported. Use the mix as it was exported? You can undo it.\(core)",
-                        "Use Exported Mix") { [self] in restoreMix(man.mix) }
+                        "Use Exported Mix") { [self] in
+                            restoreMix(man.mix)
+                            restoreExportTone(man.options.wholeMixTone)
+                        }
+            } else {
+                restoreExportTone(man.options.wholeMixTone)
             }
         }
         if let folder = try? Exporter.locateProject(man, manifestURL: url) {
@@ -79,6 +85,15 @@ extension Model {
                 do { proceed(try Exporter.locateProject(man, manifestURL: url, override: urls[0])) }
                 catch { tell("Can’t open this export", "\(error)") }
             }
+        }
+    }
+
+    private func restoreExportTone(_ exported: WholeMixTone?) {
+        applyToneToMaster = exported != nil
+        if let exported {
+            toneDesk.useCustom(label: "Exported Tone")
+            tone = exported.forMaster
+            emit(.tone)
         }
     }
 
@@ -95,7 +110,8 @@ extension Model {
 private func youtubeNote() -> String {
     let plan = model.mix
     let same = plan.map { abs($0.profile.integratedLUFS + 14) < 0.01 && abs(($0.settings.master.limiter?.ceilingDBTP ?? 0) + 1) < 0.01 } ?? false
-    let what = same ? "The master is already set for YouTube (−14 LUFS, −1 dBTP)." : "The same mix, with the master set for YouTube (−14 LUFS, −1 dBTP)."
+    let what = model.applyToneToMaster ? "Includes Tone and targets −14 LUFS with a −1 dBTP ceiling."
+        : same ? "The master is already set for YouTube (−14 LUFS, −1 dBTP)." : "The same mix, with the master set for YouTube (−14 LUFS, −1 dBTP)."
     let ff = !model.ffmpegChecked ? "" : model.ffmpeg == nil
         ? " ffmpeg wasn’t found, so the report can’t predict the encodes (choose it in Components)."
         : " The report predicts loudness and peaks after AAC and Opus, through your ffmpeg."
@@ -118,7 +134,13 @@ private func exportDialog() {
     func options() -> Widget {
         let rate = Int(p.file.sampleRate)
         let list = boxedList()
-        let master = row("Master", "24-bit WAV, \(rate) Hz" + (model.mix.map { "\n\($0.profile.name): \(dB($0.after.integratedLUFS, unit: "LUFS")), \(dB($0.after.truePeakDBTP, unit: "dBTP"))" } ?? ""))
+        func masterNote() -> String {
+            let format = "24-bit WAV, \(rate) Hz"
+            if model.applyToneToMaster { return format + "\nOriginal loudness, subject to true-peak headroom" }
+            guard let mix = model.mix else { return format }
+            return format + "\n\(mix.profile.name): \(dB(mix.after.integratedLUFS, unit: "LUFS")), \(dB(mix.after.truePeakDBTP, unit: "dBTP"))"
+        }
+        let master = row("Master", masterNote())
         gtk_list_box_append(typed(list), master)
         let stems = adw_switch_row_new()!
         adw_preferences_row_set_title(typed(stems), "Stems")
@@ -146,6 +168,18 @@ private func exportDialog() {
         adw_switch_row_set_active(typed(yt), model.prefs.exportYouTube ? 1 : 0)
         onNotify(yt, "active") { model.prefs.exportYouTube = adw_switch_row_get_active(typed(yt)) != 0 }
         model.watch(.ffmpeg, owner: yt) { adw_action_row_set_subtitle(typed(yt), youtubeNote()) }
+        if WholeMixTone.available {
+            let tone = adw_switch_row_new()!
+            adw_preferences_row_set_title(typed(tone), "Apply to Master")
+            adw_action_row_set_subtitle(typed(tone), "Export the Whole-Mix Tone settings. Listening bypass can stay on.")
+            adw_switch_row_set_active(typed(tone), model.applyToneToMaster ? 1 : 0)
+            onNotify(tone, "active") {
+                model.applyToneToMaster = adw_switch_row_get_active(typed(tone)) != 0
+                adw_action_row_set_subtitle(typed(master), masterNote())
+                adw_action_row_set_subtitle(typed(yt), youtubeNote())
+            }
+            gtk_list_box_append(typed(list), tone)
+        }
         for w in [stems, format, yt] { gtk_list_box_append(typed(list), w) }
         let note = label("A project file (.stemforge.json) is always written. Open it to bring this mix back; it renders again to the same bytes.", ["dim-label"], wrap: true)
         let go = button("Export…", ["suggested-action"]) {
@@ -178,6 +212,7 @@ private func exportDialog() {
         adw_action_row_add_prefix(typed(pf), gtk_image_new_from_icon_name("text-x-generic-symbolic"))
         gtk_list_box_append(typed(files), pf)
         append(box, files)
+        if let tone = man.masterTone { append(box, label(tone.summary, ["dim-label"], wrap: true)) }
         if let y = man.youtube, !y.encodes.isEmpty {
             let lines = y.encodes.map { "After \($0.name.components(separatedBy: " (").first ?? $0.codec): \(dB($0.integratedLUFS, unit: "LUFS")), peaks \(dB($0.truePeakDBTP, signed: true, unit: "dBTP"))" }
             let gain = YouTubeReport.playbackGainDB(y.file.integratedLUFS) < -0.05 ? "YouTube will turn it down." : "YouTube plays it at full level."

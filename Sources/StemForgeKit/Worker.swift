@@ -22,9 +22,9 @@ public final class WorkerClient: @unchecked Sendable {
     /// `python` is the interpreter; `script` the worker entry point.
     public init(python: URL, script: URL) throws {
         process.executableURL = python
-        // -E: ignore PYTHON* variables, -s: no user site-packages. The worker
-        // sees only its own environment, the same on every machine.
-        process.arguments = ["-E", "-s", script.path]
+        // Use the worker's own environment. Keep generated Python bytecode
+        // out of the signed app bundle.
+        process.arguments = ["-E", "-s", "-B", script.path]
         var env = ProcessInfo.processInfo.environment
         env["STEMFORGE_REGISTRY_CACHE"] = AppPaths.modelListCache.path
         process.environment = env
@@ -49,7 +49,7 @@ public final class WorkerClient: @unchecked Sendable {
 
     public func call(_ method: String, _ params: [String: Any] = [:],
                      progress: ((Double, String?) -> Void)? = nil,
-                     log: ((String) -> Void)? = nil) throws -> [String: Any] {
+                     log: ((String) -> Void)? = nil, onSent: (() -> Void)? = nil) throws -> [String: Any] {
         lock.lock(); defer { lock.unlock() }
         let id = nextID
         nextID += 1
@@ -57,6 +57,7 @@ public final class WorkerClient: @unchecked Sendable {
                                               options: [.sortedKeys])
         line.append(0x0A)
         try input.fileHandleForWriting.write(contentsOf: line)
+        onSent?()
         while true {
             let message = try readLine()
             guard (message["id"] as? Int) == id else { continue }

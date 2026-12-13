@@ -160,6 +160,7 @@ struct TransportBar: View {
                     ProgressView().controlSize(.mini)
                     Text("Measuring…").font(.caption).foregroundStyle(.secondary)
                 }
+                Spacer()
             }
         }
         .padding(.horizontal)

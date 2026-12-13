@@ -9,7 +9,7 @@ import StemForgeKit
 
 enum Area: Hashable {
     case phase, project, log, models, runtime, ffmpeg, update, analysis, mix, mixEdited, listen, codec,
-         transport, meters, selection, export, busy
+         transport, meters, selection, export, busy, tone
 }
 
 final class Prefs {
@@ -53,12 +53,30 @@ final class Model {
     var phase: Phase = .empty { didSet { emit(.phase) } }
     var log: [String] = [] { didSet { emit(.log) } }
     var project: Project?
-    var tab: ProjectTab = .stems
+    var tab: ProjectTab = .stems {
+        didSet { if oldValue == .mix, tab != .mix { closeToneComparison() } }
+    }
     var analysis: Analysis?
     var analysisState: AnalysisState = .none { didSet { emit(.analysis) } }
     var mix: MixPlan?
     var mixState: MixState = .none { didSet { emit(.mix) } }
     var listen: ListenSource = .processed
+    var tone = WholeMixTone() {
+        didSet {
+            guard tone != oldValue else { return }
+            closeToneComparison()
+            project?.mixer.setTone(tone)
+            emit(.tone)
+        }
+    }
+    var applyToneToMaster = false { didSet { if applyToneToMaster != oldValue { emit(.tone) } } }
+    let toneDesk = ToneDesk()
+    var toneComparison: ToneAudition?
+    var toneComparisonStatus: String?
+    let toneWork = LatestPreviewWork(label: "stemforge.tone-comparison")
+    var toneConfiguration: ToneAudition.Configuration?
+    var toneComparisonPosition = 0.0
+    var toneComparisonTimer: guint = 0
     var codec: CodecState = .none { didSet { emit(.codec) } }
     var soloed: Set<String> = []
     var muted: Set<String> = []
@@ -89,6 +107,8 @@ final class Model {
     private var cancelled = false
     private var fastRender: FastRender?
     private var editGeneration = 0
+    private let measureWork = LatestPreviewWork(label: "stemforge.measure-preview")
+    private let codecWork = LatestPreviewWork(label: "stemforge.codec-preview")
     private var undoStack: [(plan: MixPlan, key: String)] = []
     private var redoStack: [(plan: MixPlan, key: String)] = []
     private var lastUndo: (key: String, at: Date)?
@@ -348,9 +368,12 @@ final class Model {
     }
 
     private func setProject(_ p: Project?) {
+        closeToneComparison()
+        toneDesk.projectChanged()
+        applyToneToMaster = false
+        resetPreviewWork()
         project = p
         fastRender = nil
-        codec = .none
         soloed = []
         overview = []
         meters = MeterReading()
@@ -363,6 +386,39 @@ final class Model {
         background({ p.mixer.overview(buckets: 1600) }) { [self] r in
             if project === p, let o = try? r.get() { overview = o; emit(.project) }
         }
+    }
+
+    func selectTone(_ preset: MixPreset) {
+        if let selected = toneDesk.select(preset, bypass: tone.bypass) { tone = selected }
+        emit(.tone)
+    }
+
+    func editTone(_ edit: (inout WholeMixTone) -> Void) {
+        var edited = tone
+        edit(&edited)
+        guard edited != tone else { return }
+        toneDesk.noteEdit()
+        tone = edited
+    }
+
+    func resetTone() {
+        if let flat = toneDesk.presets.first(where: { $0.id == "flat" }) { selectTone(flat) }
+    }
+
+    func saveTonePreset(_ name: String) {
+        do {
+            try toneDesk.save(tone, named: name)
+        } catch {
+            tell("Couldn’t save Tone preset", error.localizedDescription)
+        }
+    }
+
+    private func resetPreviewWork() {
+        editGeneration += 1
+        measureWork.cancel()
+        codecWork.cancel()
+        measuring = false
+        codec = .none
     }
 
     func start(_ base: Pipeline.Input) {
@@ -459,6 +515,7 @@ final class Model {
 
     func loadMix() {
         guard let p = project else { return }
+        resetPreviewWork()
         mix = try? p.loadMix()
         mixState = mix == nil ? .none : .ready
         if listen == .codec { listen = .processed }
@@ -581,6 +638,7 @@ final class Model {
     var codecPreparing: String? { if case .preparing(let s) = codec { return s }; return nil }
 
     func setListen(_ source: ListenSource) {
+        if listen != source { closeToneComparison() }
         listen = source
         if source == .codec, !codecReady, codecPreparing == nil { prepareCodec() }
         applyListening()
@@ -596,9 +654,9 @@ final class Model {
 
     func applyListening() {
         guard let p = project else { return }
-        var settings = mix?.settings ?? MixSettings()
-        for g in effectiveMutes { settings.stems[g, default: .init()].mute = true }
-        settings.apply(to: p.mixer, groups: groups)
+        let configuration = toneComparisonConfiguration
+        if let toneConfiguration, toneConfiguration != configuration { closeToneComparison() }
+        configuration.settings.apply(to: p.mixer, groups: groups)
         let g = matchGainDB
         switch listen {
         case .processed: p.mixer.setListen(.processed, gainDB: g.processed)
@@ -607,7 +665,8 @@ final class Model {
             if codecReady && p.mixer.hasAlt { p.mixer.setListen(.alt, gainDB: g.codec) }
             else { p.mixer.setListen(.processed, gainDB: g.processed) }
         }
-        p.mixer.setMonitor(MonitorSim.named(prefs.simID).core)
+        p.mixer.setMonitor(configuration.monitor.core)
+        p.mixer.setTone(tone)
         updateTap()
     }
 
@@ -636,35 +695,35 @@ final class Model {
 
     func prepareCodec() {
         guard let p = project, let plan = mix else { return }
-        guard let ff = ffmpegPath else {
-            codec = .failed("The codec preview needs ffmpeg (Components → Tools).")
-            return
-        }
-        let id = prefs.codecID, settings = plan.settings
+        let id = prefs.codecID, settings = plan.settings, preferred = prefs.ffmpegPath
         let name = CodecPreview.codecs.first { $0.id == id }?.name ?? id
-        let renderer = renderer(for: p)
         codec = .preparing(name)
-        background({ () -> CodecPreview.Result in
-            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("stemforge-codec-\(ProcessInfo.processInfo.processIdentifier)")
-            return try CodecPreview.make(renderer.render(settings).buffer, codec: id, worker: try self.withWorker(), ffmpeg: ff, tmp: tmp)
-        }) { [self] r in
-            guard project === p else { return }
-            switch r {
-            case .success(let res):
-                let wasPlaying = playing
-                stop()
-                p.mixer.setAlt(res.buffer)
-                codec = .ready(codec: id, settings: settings, lufs: res.integratedLUFS, truePeak: res.truePeakDBTP, kbps: res.kbps)
-                applyListening()
-                if wasPlaying { play() }
-            case .failure(let e): codec = .failed("\(e)")
+        applyListening()
+        codecWork.submit(delay: .milliseconds(180)) { request in
+            try CodecPreview.make(p, settings: settings, codec: id, preferredFFmpeg: preferred, request: request)
+        } completion: { [weak self] request, result in
+            onMain {
+                guard let self, !request.isCancelled, self.project === p, self.prefs.codecID == id else { return }
+                switch result {
+                case .success(let r):
+                    let wasPlaying = self.playing
+                    self.stop()
+                    if wasPlaying { self.playhead = Double(p.mixer.playhead) / Double(max(1, p.mixer.length)) }
+                    p.mixer.setAlt(r.buffer)
+                    self.codec = .ready(codec: id, settings: settings, lufs: r.integratedLUFS, truePeak: r.truePeakDBTP, kbps: r.kbps)
+                    self.applyListening()
+                    if wasPlaying { self.play() }
+                case .failure(let error):
+                    self.codec = .failed("\(error)")
+                }
             }
         }
     }
 
     func setCodec(_ id: String) {
+        guard id != prefs.codecID else { return }
         prefs.codecID = id
-        if listen == .codec || codecReady { prepareCodec() }
+        if listen == .codec || codecReady || codecPreparing != nil { prepareCodec() }
     }
 
     // MARK: Editing
@@ -742,6 +801,7 @@ final class Model {
     func scheduleRemeasure() {
         editGeneration += 1
         let gen = editGeneration
+        measureWork.cancel()
         after(600) { [self] in
             guard gen == editGeneration, let p = project, let plan = mix else { return }
             try? p.save(mix: plan)
@@ -749,21 +809,24 @@ final class Model {
             emit(.mixEdited)
             let r = renderer(for: p)
             let hold = prefs.holdTarget, target = plan.profile.integratedLUFS, settings = plan.settings
-            background({ () -> (Double, Loudness) in
+            measureWork.submit { request -> (Double, Loudness) in
                 if hold {
-                    let fit = LoudnessFit.fit(settings, target: target, renderer: r)
+                    let fit = LoudnessFit.fit(settings, target: target, renderer: r, cancelled: { request.isCancelled })
                     return (fit.driveDB, fit.render.loudness)
                 }
                 return (settings.master.driveDB, r.render(settings).loudness)
-            }) { [self] res in
-                guard gen == editGeneration, project === p, var now = mix, let (drive, loudness) = try? res.get() else { return }
-                now.settings.master.driveDB = drive
-                now.after = loudness
-                mix = now
-                measuring = false
-                applyListening()
-                try? p.save(mix: now)
-                emit(.mixEdited)
+            } completion: { [weak self] request, result in
+                onMain {
+                    guard let self, !request.isCancelled, self.project === p else { return }
+                    self.measuring = false
+                    defer { self.emit(.mixEdited) }
+                    guard var now = self.mix, now.settings == settings, let (drive, loudness) = try? result.get() else { return }
+                    now.settings.master.driveDB = drive
+                    now.after = loudness
+                    self.mix = now
+                    self.applyListening()
+                    try? p.save(mix: now)
+                }
             }
         }
     }
@@ -787,7 +850,7 @@ final class Model {
 
     func setHoldTarget(_ on: Bool) {
         prefs.holdTarget = on
-        if on { scheduleRemeasure() }
+        scheduleRemeasure()
     }
 
     func revertToAuto(_ target: String?) {
@@ -854,7 +917,8 @@ final class Model {
     func togglePlay() { playing ? stop() : play() }
 
     func play() {
-        guard let p = project else { return }
+        guard live == nil, let p = project else { return }
+        closeToneComparison()
         applyListening()
         let out = LiveOutput(mixer: p.mixer, bufferFrames: 256, muted: false)
         do {
@@ -888,6 +952,7 @@ final class Model {
 
     func seek(to f: Double) {
         guard let p = project else { return }
+        closeToneComparison()
         playhead = min(max(f, 0), 1)
         if playing { p.mixer.reset(playhead: Int(playhead * Double(p.mixer.length))) }
         emit(.transport)

@@ -25,6 +25,7 @@ struct InspectorView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if WholeMixTone.available { WholeMixToneView() }
                     if let s = model.deskSelection, s != "master", model.groups.contains(s) {
                         StemInspector(group: s)
                     } else {
@@ -39,6 +40,109 @@ struct InspectorView: View {
                     withAnimation { proxy.scrollTo("\(r.target).\(r.section)", anchor: .top) }
                 }
             }
+        }
+    }
+}
+
+private struct WholeMixToneView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var expanded = false
+    @State private var naming = false
+    @State private var name = ""
+
+    var body: some View {
+        GroupBox {
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Menu {
+                            ForEach(model.toneDesk.presets) { preset in
+                                Button(preset.name) { model.selectTone(preset) }
+                            }
+                            Divider()
+                            Button("Save Tone Preset…") { name = ""; naming = true }
+                        } label: {
+                            Text(model.toneDesk.selection)
+                        }
+                        .accessibilityLabel("Tone Preset")
+                        .disabled(model.toneComparison != nil)
+                        Spacer()
+                        Button { model.suggestTone(another: model.toneComparison != nil) } label: {
+                            Label(model.toneComparison == nil ? "Compare Tone" : "Try Another", systemImage: "wand.and.stars")
+                        }
+                        .disabled(model.toneComparison?.remaining.isEmpty == true)
+                        .help("Compare a creative suggestion at the same loudness before keeping it.")
+                    }
+                    if let comparison = model.toneComparison {
+                        comparisonControls(comparison)
+                    } else if let status = model.toneComparisonStatus {
+                        Text(status).font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(WholeMixTone.Axis.allCases) { axis in
+                        control(axis.label, value: Binding(
+                            get: { (model.toneComparison?.option.tone ?? model.tone)[axis] },
+                            set: { value in model.editTone { $0[axis] = value } }
+                        ), range: -1...1).disabled(model.toneComparison != nil)
+                    }
+                    control("Strength", value: Binding(get: { (model.toneComparison?.option.tone ?? model.tone).strength },
+                                                       set: { value in model.editTone { $0.strength = value } }), range: 0...2)
+                        .disabled(model.toneComparison != nil)
+                    Divider()
+                    Toggle("Loudness-matched bypass", isOn: $model.tone.bypass)
+                        .help("Level matching settles during playback.")
+                    Toggle("Apply to Master", isOn: $model.applyToneToMaster)
+                        .help("Includes Tone in the WAV and matches the original’s loudness as headroom allows.")
+                        .disabled(model.toneComparison != nil)
+                    Button("Reset Tone") { model.resetTone() }
+                        .controlSize(.small)
+                }
+                .padding(.top, 8)
+            } label: {
+                Label("Whole-Mix Tone", systemImage: "slider.horizontal.3")
+                    .font(.headline)
+            }
+        }
+        .onChange(of: expanded) { _, open in if !open { model.closeToneComparison() } }
+        .onDisappear { model.closeToneComparison() }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .alert("Save Tone Preset", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { model.saveTonePreset(name) }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private func comparisonControls(_ comparison: ToneAudition) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(comparison.option.name) · Loudness matched · Processed mix · \(MonitorSim.named(model.simID).name)")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Sliders show the suggestion while you compare.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Play Current") { model.listenToTone(.current) }
+                    .disabled(model.toneComparisonSide == .current)
+                Button("Play Suggestion") { model.listenToTone(.suggestion) }
+                    .disabled(model.toneComparisonSide == .suggestion)
+                Button("Cancel") { model.closeToneComparison() }
+            }
+            HStack {
+                Button("Keep Current") { model.keepTone(.current) }
+                Button("Keep Suggestion") { model.keepTone(.suggestion) }
+                    .disabled(!model.toneCanKeep)
+                    .help("Listen to both versions before keeping the suggestion.")
+            }
+        }
+        .controlSize(.small)
+    }
+
+    private func control(_ label: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        HStack(spacing: 10) {
+            Text(label).frame(width: 65, alignment: .leading)
+            Slider(value: value, in: range, step: 0.01).accessibilityLabel(label)
+            Text("\(Int((value.wrappedValue * 100).rounded()))%")
+                .monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 47, alignment: .trailing)
         }
     }
 }
@@ -596,6 +700,10 @@ struct EQGraph: View {
     static let points = 240
     static let freqs = EQCurve.frequencies(points)
     static let dbRange = 18.0
+    private static let grid: [(frequency: Double, label: String)] = [
+        (50, "50"), (100, "100"), (200, "200"), (500, "500"),
+        (1000, "1k"), (2000, "2k"), (5000, "5k"), (10000, "10k"),
+    ]
 
     func x(_ f: Double, _ w: Double) -> Double { log(f / 20) / log(1000) * w }
     func f(_ x: Double, _ w: Double) -> Double { 20 * pow(1000, x / w) }
@@ -606,13 +714,15 @@ struct EQGraph: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
+            let handles = bands.map { band in
+                let response = EQCurve.response([band], fs: sampleRate, at: [band.hz])[0]
+                return CGPoint(x: x(band.hz, w), y: y(band.type.hasSuffix("pass") ? 0 : max(-Self.dbRange, min(Self.dbRange, response)), h))
+            }
             Canvas { ctx, _ in
                 // grid
-                for g in [50.0, 100, 200, 500, 1000, 2000, 5000, 10000] {
-                    let gx = x(g, w)
+                for tick in Self.grid {
+                    let gx = x(tick.frequency, w)
                     ctx.stroke(Path { p in p.move(to: .init(x: gx, y: 0)); p.addLine(to: .init(x: gx, y: h)) }, with: .color(.secondary.opacity(0.18)), lineWidth: 0.5)
-                    ctx.draw(Text(g >= 1000 ? "\(Int(g / 1000))k" : "\(Int(g))").font(.system(size: 8)).foregroundColor(.secondary),
-                             at: .init(x: gx + 2, y: h - 2), anchor: .bottomLeading)
                 }
                 for d in [-12.0, -6, 0, 6, 12] {
                     let gy = y(d, h)
@@ -644,13 +754,10 @@ struct EQGraph: View {
                 }
                 ctx.stroke(curve, with: .color(.accentColor), lineWidth: 2)
                 // handles
-                for (i, b) in bands.enumerated() {
-                    let r = EQCurve.response([b], fs: sampleRate, at: [b.hz])[0]
-                    let c = CGPoint(x: x(b.hz, w), y: y(b.type.hasSuffix("pass") ? 0 : max(-Self.dbRange, min(Self.dbRange, r)), h))
+                for (i, c) in handles.enumerated() {
                     let rect = CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12)
                     ctx.fill(Path(ellipseIn: rect), with: .color(dragging == i ? .accentColor : .white))
                     ctx.stroke(Path(ellipseIn: rect), with: .color(.accentColor), lineWidth: 1.5)
-                    ctx.draw(Text("\(i + 1)").font(.system(size: 8, weight: .bold)).foregroundColor(.black), at: c)
                 }
             }
             .contentShape(Rectangle())
@@ -669,6 +776,22 @@ struct EQGraph: View {
                     change(i, b)
                 }
                 .onEnded { _ in dragging = nil })
+            .overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    ForEach(Self.grid.indices, id: \.self) { i in
+                        let tick = Self.grid[i]
+                        Text(verbatim: tick.label).font(.system(size: 8)).foregroundStyle(.secondary)
+                            .offset(x: x(tick.frequency, w) + 2, y: h - 12)
+                    }
+                    ForEach(handles.indices, id: \.self) { i in
+                        Text(verbatim: String(i + 1)).font(.system(size: 8, weight: .bold)).foregroundStyle(.black)
+                            .position(handles[i])
+                    }
+                }
+                .frame(width: w, height: h, alignment: .topLeading)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
             .overlay(alignment: .topLeading) {
                 if live {
                     HStack(spacing: 10) {
@@ -696,7 +819,9 @@ struct EQGraph: View {
         func reduce(_ s: [Float]) -> [Double] {
             (0..<Self.points).map { i in
                 let lo = Self.freqs[i] / pow(1000, 0.5 / Double(Self.points - 1)), hi = Self.freqs[i] * pow(1000, 0.5 / Double(Self.points - 1))
-                let a = max(1, Int(lo / binHz)), b = min(s.count - 1, max(a, Int(hi / binHz)))
+                let a = max(1, Int(lo / binHz))
+                guard a < s.count else { return -120 }
+                let b = min(s.count - 1, max(a, Int(hi / binHz)))
                 var m: Float = -120
                 for k in a...b { m = max(m, s[k]) }
                 return Double(m)

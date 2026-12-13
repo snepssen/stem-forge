@@ -1,0 +1,11 @@
+{
+  "format": "stem-forge-preset",
+  "scope": "tone",
+  "name": "Flat",
+  "id": "flat",
+  "tone": {
+    "levels": {},
+    "strength": 1,
+    "bypass": false
+  }
+}

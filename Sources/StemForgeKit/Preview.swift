@@ -160,13 +160,14 @@ public enum LoudnessFit {
         public var rounds: Int
     }
 
-    public static func fit(_ settings: MixSettings, target: Double, renderer: FastRender) -> Result {
+    public static func fit(_ settings: MixSettings, target: Double, renderer: FastRender, cancelled: () -> Bool = { false }) -> Result {
         var s = settings
         var tried: [(drive: Double, lufs: Double)] = []
         var last = renderer.render(s)
         var plateau: Double?
         var rounds = 1
         for _ in 0..<10 {
+            if cancelled() { break }
             guard let i = last.loudness.integratedLUFS else { break }
             let err = target - i
             if abs(err) <= 0.05 { break }
@@ -184,11 +185,70 @@ public enum LoudnessFit {
             last = renderer.render(s)
             rounds += 1
         }
-        if let top = plateau {
+        if let top = plateau, !cancelled() {
             let d = tried.filter { $0.lufs >= top - 0.1 }.map(\.drive).min() ?? s.master.driveDB
             if d != s.master.driveDB { s.master.driveDB = d; last = renderer.render(s); rounds += 1 }
         }
         return Result(driveDB: s.master.driveDB, render: last, plateauLUFS: plateau, rounds: rounds)
+    }
+}
+
+/// One background lane for a desk operation. New input supersedes queued
+/// work and lets an in-flight operation stop without blocking the UI.
+public final class LatestPreviewWork: @unchecked Sendable {
+    public final class Request: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stopped = false
+        private var interrupt: (@Sendable () -> Void)?
+
+        public var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
+
+        public func checkCancellation() throws {
+            if isCancelled { throw CancellationError() }
+        }
+
+        fileprivate func setInterrupt(_ action: (@Sendable () -> Void)?) {
+            lock.lock()
+            let runNow = stopped
+            if !runNow { interrupt = action }
+            lock.unlock()
+            if runNow { action?() }
+        }
+
+        fileprivate func cancel() {
+            lock.lock()
+            stopped = true
+            let action = interrupt
+            interrupt = nil
+            lock.unlock()
+            action?()
+        }
+    }
+
+    private let queue: DispatchQueue
+    // Controlled by the desk on its UI thread.
+    private var current: Request?
+
+    public init(label: String) {
+        queue = DispatchQueue(label: label, qos: .userInitiated)
+    }
+
+    public func cancel() {
+        current?.cancel()
+        current = nil
+    }
+
+    public func submit<T: Sendable>(delay: DispatchTimeInterval = .milliseconds(0),
+                                    work: @escaping @Sendable (Request) throws -> T,
+                                    completion: @escaping @Sendable (Request, Result<T, Error>) -> Void) {
+        cancel()
+        let request = Request()
+        current = request
+        queue.asyncAfter(deadline: .now() + delay) {
+            guard !request.isCancelled else { return }
+            let result = Result { try work(request) }
+            if !request.isCancelled { completion(request, result) }
+        }
     }
 }
 
@@ -264,15 +324,36 @@ public enum CodecPreview {
         public var integratedLUFS: Double?
     }
 
-    public static func make(_ master: StereoBuffer, codec: String, worker: WorkerClient, ffmpeg: String, tmp: URL) throws -> Result {
-        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-        let src = tmp.appendingPathComponent("master.wav"), out = tmp.appendingPathComponent("\(codec).wav")
+    public static func make(_ master: StereoBuffer, codec: String, worker: WorkerClient, ffmpeg: String, tmp: URL,
+                            request: LatestPreviewWork.Request? = nil) throws -> Result {
+        let folder = tmp.appendingPathComponent("stemforge-codec-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let src = folder.appendingPathComponent("master.wav"), out = folder.appendingPathComponent("decoded.wav")
         try WAV.writeFloat(master, to: src)
-        defer { try? FileManager.default.removeItem(at: src); try? FileManager.default.removeItem(at: out) }
-        let r = try worker.call("codec_roundtrip", ["path": src.path, "out": out.path, "codec": codec, "ffmpeg": ffmpeg])
+        try request?.checkCancellation()
+        let timeout = min(300, max(30, Double(master.frames) / master.sampleRate))
+        defer { request?.setInterrupt(nil) }
+        let r = try worker.call("codec_roundtrip", ["path": src.path, "out": out.path, "codec": codec, "ffmpeg": ffmpeg, "timeout": timeout],
+                                onSent: { request?.setInterrupt { worker.terminate() } })
+        try request?.checkCancellation()
         let decoded = try WAV.read(out)
         return Result(codec: codec, buffer: decoded, kbps: r["kbps"] as? Double,
                       truePeakDBTP: r["true_peak_dbtp"] as? Double, integratedLUFS: r["lufs_integrated"] as? Double)
+    }
+
+    public static func make(_ project: Project, settings: MixSettings, codec: String, preferredFFmpeg: String,
+                            request: LatestPreviewWork.Request) throws -> Result {
+        guard let ffmpeg = FFmpegInfo.find(preferred: preferredFFmpeg)?.path else {
+            throw WorkerClient.Failure(message: "The codec preview needs ffmpeg (Components → Tools).")
+        }
+        let master = Exporter.render(project, settings)
+        try request.checkCancellation()
+        // A private worker lets a superseded preview stop without interrupting
+        // analysis or export on the application's general-purpose worker.
+        let (python, script) = try WorkerClient.locate()
+        let worker = try WorkerClient(python: python, script: script)
+        return try make(master, codec: codec, worker: worker, ffmpeg: ffmpeg, tmp: FileManager.default.temporaryDirectory, request: request)
     }
 }
 

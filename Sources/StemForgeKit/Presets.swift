@@ -6,7 +6,7 @@ import Foundation
 /// and a file there with a built-in id replaces it.
 public struct MixPreset: Codable, Sendable, Identifiable, Equatable {
     public var format = "stem-forge-preset"
-    public var scope: String                 // stem | master
+    public var scope: String                 // stem | master | tone
     public var id: String
     public var name: String
     public var about: String?
@@ -17,15 +17,16 @@ public struct MixPreset: Codable, Sendable, Identifiable, Equatable {
     public var master: MixSettings.MasterSettings?
     /// master: a loudness profile id.
     public var profile: String?
+    public var tone: WholeMixTone?
 
     public var isBuiltIn: Bool { Self.builtInIDs(scope).contains(id) && !FileManager.default.fileExists(atPath: Self.userFile(scope, id).path) }
 
-    enum CodingKeys: String, CodingKey { case format, scope, id, name, about, kinds, master, profile }
+    enum CodingKeys: String, CodingKey { case format, scope, id, name, about, kinds, master, profile, tone }
 
     public init(scope: String, id: String, name: String, about: String? = nil, kinds: [String: MixSettings.StemSettings]? = nil,
-                master: MixSettings.MasterSettings? = nil, profile: String? = nil) {
+                master: MixSettings.MasterSettings? = nil, profile: String? = nil, tone: WholeMixTone? = nil) {
         self.scope = scope; self.id = id; self.name = name; self.about = about
-        self.kinds = kinds; self.master = master; self.profile = profile
+        self.kinds = kinds; self.master = master; self.profile = profile; self.tone = tone
     }
 
     /// Which variant of a stem preset a stem group takes.
@@ -43,6 +44,7 @@ public struct MixPreset: Codable, Sendable, Identifiable, Equatable {
     }
 
     public static let order = ["car", "small_speaker", "youtube", "hifi", "club"]
+    static let toneOrder = ["flat", "warm-smooth", "clarity", "live", "vocal", "bass-boosted", "cinematic"]
 
     public static func userFolder(_ scope: String) -> URL {
         AppPaths.support.appendingPathComponent("presets", isDirectory: true).appendingPathComponent(scope, isDirectory: true)
@@ -68,6 +70,7 @@ public struct MixPreset: Codable, Sendable, Identifiable, Equatable {
                 }
             }
         }
+        let order = scope == "tone" ? toneOrder : Self.order
         return byID.values.sorted {
             (order.firstIndex(of: $0.id) ?? 99, $0.name) < (order.firstIndex(of: $1.id) ?? 99, $1.name)
         }

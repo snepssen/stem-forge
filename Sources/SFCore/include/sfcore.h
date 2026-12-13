@@ -195,6 +195,26 @@ typedef struct {
 void sf_monitor_params_default(sf_monitor_params *p);
 void sf_engine_set_monitor(sf_engine *e, const sf_monitor_params *p);
 
+/* Whole-mix tone follows playback simulation and precedes device output.
+ * The 50 logarithmic centers cover 20 Hz–20 kHz with Q=1.15.
+ * A bypass keeps measuring both sides so the louder side is attenuated.
+ * The monitoring stage is independent of the export path. */
+#define SF_TONE_BANDS 50
+typedef struct {
+    double gain_db[SF_TONE_BANDS];
+    int32_t bypass;
+} sf_tone_params;
+
+void sf_engine_set_tone(sf_engine *e, const sf_tone_params *p);
+
+/* Process a complete master in place with the same filters, starting with
+ * zero filter history. Monitoring bypass and level matching do not apply. */
+void sf_apply_tone(float *left, float *right, uint64_t frames, double sample_rate, const sf_tone_params *p);
+
+/* Offline peak limiting in place, compensating the lookahead latency.
+ * Returns the greatest gain reduction, as a positive dB value. */
+double sf_limit_master_peaks(float *left, float *right, uint64_t frames, double sample_rate, double ceiling_dbtp);
+
 /* Live meters of the processed master (what is exported, before the
  * listening section), updated every 100 ms by sf_engine_render. −999 where
  * there is nothing to show yet. */
